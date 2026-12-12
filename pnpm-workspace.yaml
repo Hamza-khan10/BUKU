@@ -85,6 +85,11 @@ overrides:
   # unpacks the client's own prebuilt binary at install time. Same major version. The other tar
   # advisories are fixed only in tar 8, a new API node-pre-gyp can't use yet: audit exceptions below.
   'tar@<7.5.24': 7.5.24
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high): command and
+  # argument injection on Windows, fixed in cross-spawn 7.1.1. Pulled in by ESLint, Prisma and other
+  # development and build tools. Same major version. 7.1.1 was 13.5 days old when added: a one-off
+  # exception to the 14-day rule, approved by the owner on 2026-12-12, to unblock every branch.
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
 
 auditConfig:
   ignoreGhsas:
