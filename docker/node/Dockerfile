@@ -33,8 +33,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 RUN pnpm --filter @buku/database generate \
  && pnpm --filter "@buku/${SERVICE}-service" build
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    # One service's dependencies only: a workspace patch for a package this service doesn't use (the
+    # Kafka client's installer, for a service without Kafka) is expected here, so it only warns.
     pnpm --filter "@buku/${SERVICE}-service" deploy --prod --legacy --config.node-linker=hoisted \
-      --store-dir /pnpm/store /out \
+      --config.allow-unused-patches=true --store-dir /pnpm/store /out \
  && cp -r "services/${SERVICE}/dist" /out/dist \
  # @buku/* packages are already bundled into dist/; their sources are not needed.
  && rm -rf /out/node_modules/@buku \
