@@ -71,7 +71,12 @@ overrides:
   # itself requires minimatch 11; only @typescript-eslint/typescript-estree still asks for ^10, and
   # it calls minimatch(path, pattern, { dot: true }) alone, unchanged in 11 (whose breaking changes
   # remove makeRe, the AST class and internal methods). Development only (linting).
-  '@typescript-eslint/typescript-estree>minimatch': 11.0.8
+  '@typescript-eslint/typescript-estree>minimatch': 11.0.10
+  # GHSA-3924-r96c-gp9w (low): a "__proto__" pattern bypasses the cache-key weighting of minimatch's
+  # shared matcher, fixed in 11.0.10. Reached by ESLint, typescript-eslint and the Cloudflare build's
+  # glob, all development and build time. Same major version. 11.0.10 was 11.9 days old when added:
+  # a one-off exception to the 14-day rule, approved by the owner on 2026-12-12.
+  'minimatch@>=11.0.6 <=11.0.9': 11.0.10
   # GHSA-3g3m-2fjr-6pw4 (moderate, glob 9 to 14.0.1) and GHSA-g3hv-75wg-m249 (moderate, minimatch
   # below 11.0.1, through it): the Cloudflare build tool asks for glob ^13.0.6 and only calls
   # glob() and globSync(), unchanged in 14; glob 14.0.6 brings minimatch 11. Build time only.
