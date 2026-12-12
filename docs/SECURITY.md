@@ -100,15 +100,16 @@ Status legend: ✅ in place and tested (Phase 1) · 🔜 built in the phase show
 
 ## 5. Supply chain
 
-| Control                                                                                                                     | Status                    |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| pnpm: dependency install scripts blocked unless allow-listed (4 reviewed entries)                                           | ✅                        |
-| pnpm: package versions < 24 h old are refused (most malicious releases are pulled within hours)                             | ✅                        |
-| Exact version pins + lockfile; `pnpm audit` fails CI on high/critical                                                       | ✅                        |
-| Security overrides for vulnerable transitive deps, each with a written justification                                        | ✅ `pnpm-workspace.yaml`  |
-| GitHub Actions pinned to commit SHAs; read-only workflow token; Dependabot for npm, actions, Docker                         | ✅                        |
-| Dependency review on PRs (blocks high-severity and copyleft licences)                                                       | ✅                        |
-| Audit exceptions only with the owner's approval, a written reason and a daily check that fails the day a fix exists (below) | ✅ `audit-exceptions.yml` |
+| Control                                                                                                                                                                              | Status                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| pnpm: dependency install scripts blocked unless allow-listed (4 reviewed entries)                                                                                                    | ✅                        |
+| pnpm: package versions < 24 h old are refused (most malicious releases are pulled within hours)                                                                                      | ✅                        |
+| Exact version pins + lockfile; `pnpm audit` fails CI on high/critical                                                                                                                | ✅                        |
+| Security overrides for vulnerable transitive deps, each with a written justification                                                                                                 | ✅ `pnpm-workspace.yaml`  |
+| Patched dependencies, each reviewed and explained (`pnpm-workspace.yaml` patchedDependencies, `patches/`): node-pre-gyp 2.0.3 moved to tar 8's API, so tar 8 fixes its 23 advisories | ✅ `patches/`             |
+| GitHub Actions pinned to commit SHAs; read-only workflow token; Dependabot for npm, actions, Docker                                                                                  | ✅                        |
+| Dependency review on PRs (blocks high-severity and copyleft licences)                                                                                                                | ✅                        |
+| Audit exceptions only with the owner's approval, a written reason and a daily check that fails the day a fix exists (below)                                                          | ✅ `audit-exceptions.yml` |
 
 ### Audit exceptions
 
@@ -118,10 +119,9 @@ exceptions** workflow (`scripts/check-audit-exceptions.ts`). That workflow fails
 the owner, the day the advisory is reinstated, a fixed version is listed, or npm publishes a release
 beyond the vulnerable range. Then the package is updated and the exception removed at once.
 
-| Advisory                                                                                | Package           | Why it's ignored                                                                                                                                                                                                                                                                                                                                                                                                                             | Since      | Tracking                           |
-| --------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------- |
-| GHSA-fc5q-39xc-vjpf (high, ReDoS)                                                       | picomatch ≤ 4.0.7 | Withdrawn by GitHub on 2026-11-18, still in the audit database; no fixed version; build and release tools only, with our own glob patterns (`pnpm audit --prod` is clean)                                                                                                                                                                                                                                                                    | 2026-11-18 | #226 (due as soon as a fix is out) |
-| 21 tar advisories (high, extraction: symlink/path escapes, PAX parsing, memory and CPU) | tar < 8           | Fixed only in tar 8, a new API; the Kafka client's installer (node-pre-gyp, latest asks for tar ^7) can't use it yet. Install time only, unpacking the Kafka client's own binary; never a user's archive. Production images leave tar and node-pre-gyp out; CI's dependency review allows exactly these GHSAs. Approved 2026-12-12, issue #279; the daily check fails when either package stops asking for tar 7, or on any unreviewed allow |
+| Advisory                          | Package           | Why it's ignored                                                                                                                                                          | Since      | Tracking                           |
+| --------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------- |
+| GHSA-fc5q-39xc-vjpf (high, ReDoS) | picomatch ≤ 4.0.7 | Withdrawn by GitHub on 2026-11-18, still in the audit database; no fixed version; build and release tools only, with our own glob patterns (`pnpm audit --prod` is clean) | 2026-11-18 | #226 (due as soon as a fix is out) |
 
 ## Compliance
 

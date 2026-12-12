@@ -145,6 +145,9 @@ export function registerRoutes(app: Express, deps: RouteDeps): void {
   r.post(
     '/',
     auth,
+    // The usual write ceiling first: past the five an hour, each attempt looks the chain's plan up,
+    // and this caps how fast anyone can make it do that.
+    writeLimit,
     createLimitByPlan,
     deps.plane.switches.guard('business_signup'),
     validated({ body: CreateBusinessBody }, async ({ body }, req, res) => {
