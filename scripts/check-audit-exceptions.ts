@@ -102,6 +102,11 @@ const github = {
 
 for (const id of configured.filter((c) => !reviewed.has(c)))
   problems.push(`${id} is ignored in pnpm-workspace.yaml but isn't a reviewed exception (SECURITY.md).`);
+// The dependency review in CI may allow only reviewed exceptions too.
+const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+for (const id of new Set([...ci.matchAll(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/g)].map((m) => m[0])))
+  if (!reviewed.has(id))
+    problems.push(`${id} is allowed by CI's dependency review but isn't a reviewed exception (SECURITY.md).`);
 for (const id of [...reviewed].filter((r) => !configured.includes(r)))
   problems.push(`${id} is listed as an exception but no longer ignored: remove it from the list too.`);
 

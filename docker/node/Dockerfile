@@ -37,9 +37,15 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
  # @buku/* packages are already bundled into dist/; their sources are not needed.
  && rm -rf /out/node_modules/@buku \
  # Prisma ships a WASM query compiler per database; BUKU only uses PostgreSQL.
- && find /out/node_modules/@prisma/client/runtime -name 'query_compiler*_bg.*' ! -name '*postgresql*' -delete
+ && find /out/node_modules/@prisma/client/runtime -name 'query_compiler*_bg.*' ! -name '*postgresql*' -delete \
+ # The Kafka client's installer (node-pre-gyp) and the tar it unpacks with run only at install time;
+ # at run time the client loads its native binary through `bindings`. Shipping neither keeps tar's
+ # extraction flaws out of the image (issue #279, SECURITY.md "Audit exceptions").
+ && find /out/node_modules -type d \( -path '*/node_modules/tar' -o -path '*/node_modules/@mapbox/node-pre-gyp' \) \
+      -prune -exec rm -rf {} + \
+ && rm -f /out/node_modules/.bin/node-pre-gyp
 
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121 AS runtime
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe AS runtime
 ARG SERVICE
 LABEL org.opencontainers.image.title="buku-${SERVICE}-service" \
       org.opencontainers.image.source="https://github.com/Hamza-khan10/BUKU"
