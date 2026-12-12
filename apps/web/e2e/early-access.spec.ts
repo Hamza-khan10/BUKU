@@ -156,6 +156,30 @@ test.describe('Early access', () => {
     expect(await csp('/')).not.toContain('challenges.cloudflare.com');
   });
 
+  test('reached from another page, it loads fresh, so its own policy (and the bot check) applies', async ({
+    page,
+  }) => {
+    // The page the browser loaded itself: the one whose security policy is in force.
+    const loaded = () =>
+      page.evaluate(() => new URL(performance.getEntriesByType('navigation')[0]!.name).pathname);
+    await page.goto('/');
+    // An ordinary link stays in-app (the page isn't loaded again)…
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Pricing' }).click();
+    await expect(page).toHaveURL((url) => url.pathname === '/pricing');
+    expect(await loaded()).toBe('/');
+    // …but the way onto the list loads the page fresh, with the bot check allowed. (Every link to it
+    // — header, footer, pricing — moves the way a link does: through Next.js's router. Those links
+    // show only before launch, so the test moves the same way directly and runs in both modes.)
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(href: string): void } } }).next.router.push(
+        '/early-access?source=header',
+      ),
+    );
+    await expect(page).toHaveURL((url) => url.pathname === '/early-access');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Be first when BUKU opens.');
+    expect(await loaded()).toBe('/early-access');
+  });
+
   test('passes WCAG 2.2 AA, light and dark, both forms', async ({ page, context, baseURL }) => {
     await page.goto('/early-access');
     await expectAccessible(page);

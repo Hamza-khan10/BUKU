@@ -4,7 +4,7 @@ import { CalendarCheck, CircleCheck, Store } from 'lucide-react';
 import { KINDS_OF_BUSINESS } from '../kinds';
 import Link from 'next/link';
 import Script from 'next/script';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
@@ -112,6 +112,15 @@ export function EarlyAccessForm({
   const box = useRef<HTMLDivElement>(null);
 
   const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
+
+  // The bot check needs this page's own security policy, which a browser applies only to a page it
+  // loads fresh. The proxy makes every visit here a fresh load; if one still arrived in-app (the
+  // document was first loaded elsewhere), load it again so the check can work.
+  useEffect(() => {
+    if (!siteKey) return;
+    const first = performance.getEntriesByType('navigation')[0];
+    if (first && new URL(first.name).pathname !== window.location.pathname) window.location.reload();
+  }, [siteKey]);
 
   const renderCheck = () => {
     if (!siteKey || !box.current || !window.turnstile || widget.current) return;
