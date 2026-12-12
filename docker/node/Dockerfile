@@ -21,6 +21,8 @@ RUN npm install -g pnpm@12.8.1 --no-fund --no-audit
 WORKDIR /repo
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsup.config.ts ./
+# Patches pnpm applies while installing (pnpm-workspace.yaml, patchedDependencies).
+COPY patches ./patches
 COPY packages ./packages
 COPY services ./services
 # The web app's manifest only, so the lockfile matches the workspace; its
@@ -39,8 +41,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
  # Prisma ships a WASM query compiler per database; BUKU only uses PostgreSQL.
  && find /out/node_modules/@prisma/client/runtime -name 'query_compiler*_bg.*' ! -name '*postgresql*' -delete \
  # The Kafka client's installer (node-pre-gyp) and the tar it unpacks with run only at install time;
- # at run time the client loads its native binary through `bindings`. Shipping neither keeps tar's
- # extraction flaws out of the image (issue #279, SECURITY.md "Audit exceptions").
+ # at run time the client loads its native binary through `bindings`. Neither is shipped.
  && find /out/node_modules -type d \( -path '*/node_modules/tar' -o -path '*/node_modules/@mapbox/node-pre-gyp' \) \
       -prune -exec rm -rf {} + \
  && rm -f /out/node_modules/.bin/node-pre-gyp
