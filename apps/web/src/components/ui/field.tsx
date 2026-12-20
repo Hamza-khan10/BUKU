@@ -47,6 +47,7 @@ export function Field({
   error,
   required,
   optionalLabel = true,
+  labelClassName,
   className,
   children,
 }: {
@@ -56,6 +57,8 @@ export function Field({
   required?: boolean;
   /** Say "(optional)" next to fields that aren't required, instead of starring required ones. */
   optionalLabel?: boolean;
+  /** For a label that is the question itself (one question at a time, as on early access). */
+  labelClassName?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -71,7 +74,7 @@ export function Field({
   return (
     <FieldContext value={state}>
       <div className={cn('flex flex-col gap-1.5', className)}>
-        <label htmlFor={state.id} className="text-sm font-medium text-ink">
+        <label htmlFor={state.id} className={cn('text-sm font-medium text-ink', labelClassName)}>
           {label}
           {!required && optionalLabel && <span className="font-normal text-ink-3"> (optional)</span>}
         </label>

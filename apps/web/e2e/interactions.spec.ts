@@ -33,8 +33,10 @@ test.describe('Interactions', () => {
     await expect(section.getByText('onbuku.com/b/shifa-family-clinic')).toBeVisible();
 
     await page.goto('/early-access?as=business&name=Shifa%20Family%20Clinic&type=Clinic');
-    await expect(page.getByLabel(/Business name/)).toHaveValue('Shifa Family Clinic');
-    await expect(page.getByLabel(/What kind of business/)).toHaveValue('Clinic');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('What’s your business called?')).toHaveValue('Shifa Family Clinic');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('radio', { name: 'Clinic', exact: true })).toBeChecked();
   });
 
   test('Enterprise: easy to find, and its way in arrives with Enterprise and 6 to 9 branches chosen', async ({
@@ -47,8 +49,14 @@ test.describe('Interactions', () => {
     // Before launch it's the business list; after, the contact page.
     if (href?.startsWith('/early-access')) {
       await page.goto(href);
-      await expect(page.getByLabel(/Which plan/)).toHaveValue('enterprise');
-      await expect(page.getByLabel(/How many branches|branches/i).first()).toHaveValue('6-9');
+      const go = () => page.getByRole('button', { name: 'Continue' }).click();
+      await go();
+      await page.getByLabel('What’s your business called?').fill('Shifa Clinics');
+      await go();
+      await page.getByText('Clinic', { exact: true }).click();
+      await expect(page.getByRole('radio', { name: '6 to 9' })).toBeChecked();
+      await go();
+      await expect(page.getByRole('radio', { name: /^Enterprise/ })).toBeChecked();
     } else expect(href).toBe('/contact');
   });
 
@@ -56,8 +64,14 @@ test.describe('Interactions', () => {
     await page.goto(
       '/early-access?as=business&name=%3Cscript%3Ealert(1)%3C%2Fscript%3E%F0%9F%98%80%E2%80%8B&type=Hacker',
     );
-    await expect(page.getByLabel(/Business name/)).toHaveValue('');
-    await expect(page.getByLabel(/What kind of business/)).toHaveValue('');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('What’s your business called?')).toHaveValue('');
+    await page.getByLabel('What’s your business called?').fill('Safe Name');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('What kind of business is it?')).toBeVisible();
+    await expect(
+      page.getByRole('group', { name: 'What kind of business is it?' }).getByRole('radio', { checked: true }),
+    ).toHaveCount(0);
   });
 
   test('the header floats once the page moves, without moving the logo', async ({ page }) => {

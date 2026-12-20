@@ -64,25 +64,30 @@ export default async function EarlyAccessPage({ searchParams }: PageProps<'/earl
     utmCampaign: tag(query.utm_campaign),
   };
 
+  const intro = (
+    <div className="flex flex-col gap-4 sm:gap-6">
+      <h1 className="text-[2.4rem] leading-[1.02] font-semibold tracking-[-0.045em] sm:text-[3.75rem]">
+        Be first when BUKU opens.
+      </h1>
+      <p className="max-w-[34rem] text-[1.05rem] leading-relaxed text-ink-2 sm:text-lg">
+        BUKU takes bookings and runs walk-in queues for barbers, clinics, salons and offices. Join the list
+        and we’ll tell you the day it opens near you.
+      </p>
+    </div>
+  );
+  const points = (
+    <ul className="flex flex-col gap-4">
+      {POINTS.map((p) => (
+        <li key={p.title} className="flex flex-col gap-0.5 border-l-2 border-brand/40 pl-4">
+          <span className="font-semibold text-ink">{p.title}</span>
+          <span className="text-ink-2">{p.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
-    <Container className="grid grid-cols-1 items-start gap-10 py-10 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-16 lg:py-20">
-      <div className="flex flex-col gap-6 lg:sticky lg:top-28">
-        <h1 className="text-[2.6rem] leading-[1.02] font-semibold tracking-[-0.045em] sm:text-[3.75rem]">
-          Be first when BUKU opens.
-        </h1>
-        <p className="max-w-[34rem] text-lg leading-relaxed text-ink-2">
-          BUKU takes bookings and runs walk-in queues for barbers, clinics, salons and offices. Join the list
-          and we’ll tell you the day it opens near you.
-        </p>
-        <ul className="flex flex-col gap-4 pt-2">
-          {POINTS.map((p) => (
-            <li key={p.title} className="flex flex-col gap-0.5 border-l-2 border-brand/40 pl-4">
-              <span className="font-semibold text-ink">{p.title}</span>
-              <span className="text-ink-2">{p.text}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+    <Container className="py-8 sm:py-16 lg:py-20">
       {settings ? (
         <EarlyAccessForm
           siteKey={settings === 'test' ? null : settings.turnstileSiteKey}
@@ -94,11 +99,19 @@ export default async function EarlyAccessPage({ searchParams }: PageProps<'/earl
           initialCountry={country && ISO_COUNTRY_CODES.has(country) ? country : 'PK'}
           countries={countryOptions(ISO_COUNTRY_CODES)}
           tags={tags}
+          intro={intro}
+          points={points}
         />
       ) : (
-        <div role="status" className="rounded-lg bg-surface p-8 shadow-soft ring-1 ring-line">
-          <h2 className="type-heading">The list opens very soon</h2>
-          <p className="mt-2 text-ink-2">We’re getting it ready. Please come back in a day or two.</p>
+        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-16">
+          <div className="flex flex-col gap-6">
+            {intro}
+            {points}
+          </div>
+          <div role="status" className="rounded-lg bg-surface p-8 shadow-soft ring-1 ring-line">
+            <h2 className="type-heading">The list opens very soon</h2>
+            <p className="mt-2 text-ink-2">We’re getting it ready. Please come back in a day or two.</p>
+          </div>
         </div>
       )}
     </Container>

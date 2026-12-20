@@ -1705,3 +1705,23 @@ in or signing up, people still saw the pages that explain BUKU to a first-time v
   how many are ahead on split flaps, kept fresh; else their next visit; else an invitation to take a
   number); their businesses, if they run any; the places they've been, to book again; and real
   places in their city. What's personal is read in the browser, as everywhere on BUKU.
+
+**D-153 · Early access, one question at a time.** The owner's report (2026-12-20): people arriving at
+/early-access saw every question at once (eleven fields for a business) and left without joining.
+Now the form asks one question at a time, with the progress shown:
+
+- **The order makes giving the details feel small:** a business answers about the business first
+  (its name, what it does, how many branches, which plan, where), and about themselves last (their
+  name, then email and WhatsApp), by which point the line is nearly full. Someone who books answers
+  only a city, an email and their yes. The answers asked are the same as before (D-134), and each
+  step is checked by the server's own rules before moving on (`steps.ts`); one-tap answers (the
+  kinds, branches, plans) are chips that move on by themselves when tapped, never when arrowed.
+- **The business's page takes shape beside the questions** (the "See your place" preview, 3.7i, now
+  shared as `PlacePreview`), with its name, what it does and its city as they're answered.
+- **The progress** is a thin emerald line with the Saffron spark at its leading edge, and the step in
+  words for screen readers. Steps slide in the direction of travel (a no-bounce spring), and only
+  fade when less motion is wanted.
+- **The bot check comes on the last step only:** rendered when it's reached and removed when it's
+  left, so its token is always fresh. The fresh-page rule for pages with their own policy (#278)
+  stays: checked with Cloudflare's test keys from an in-app arrival, through leaving the last step
+  and coming back.
