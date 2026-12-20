@@ -7,6 +7,9 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 10
+    # The owner's rule: only versions at least 14 days old (most malicious releases are pulled within
+    # days). Dependabot proposes nothing younger, so its PRs can be merged as they come.
+    cooldown: { default-days: 14 }
     groups:
       prisma: { patterns: ['prisma', '@prisma/*'] }
       lint-and-types:
@@ -27,6 +30,9 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     commit-message: { prefix: 'ci' }
+    # The owner's rule: only versions at least 14 days old (most malicious releases are pulled within
+    # days). Dependabot proposes nothing younger, so its PRs can be merged as they come.
+    cooldown: { default-days: 14 }
     groups:
       # CodeQL's init and analyze steps must be the same version, or the scan fails.
       codeql: { patterns: ['github/codeql-action*'] }
@@ -35,6 +41,9 @@ updates:
   # fixes land; CI's vulnerability scan checks every image before it can merge (D-082).
   - package-ecosystem: docker
     directories: ['/docker/node', '/docker/postgres']
+    # The owner's rule: only versions at least 14 days old (most malicious releases are pulled within
+    # days). Dependabot proposes nothing younger, so its PRs can be merged as they come.
+    cooldown: { default-days: 14 }
     schedule: { interval: weekly, day: monday }
     commit-message: { prefix: 'chore', include: 'scope' }
     ignore:
