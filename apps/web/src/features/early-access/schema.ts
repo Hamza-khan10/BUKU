@@ -35,7 +35,7 @@ export const PLAN_LABEL: Record<(typeof PLAN_INTEREST)[number], string> = {
 };
 
 /** The same as the API's: compared in lowercase, at most 254 characters. */
-const zEmail = z
+export const zEmail = z
   .string()
   .trim()
   .max(254)
@@ -43,20 +43,20 @@ const zEmail = z
   .pipe(z.email({ message: 'Enter a real email address.' }));
 
 /** E.164, as the API stores phone numbers: "+" then 7 to 15 digits. Spaces and dashes are dropped. */
-const zWhatsApp = z
+export const zWhatsApp = z
   .string()
   .transform((v) => v.replace(/[\s()-]/g, ''))
   .pipe(z.string().regex(/^\+[1-9]\d{6,14}$/, 'With the country code, like +92 300 1234567.'));
 
 /** Where the visit came from (the link's tags), kept short and plain. */
-const zTag = z
+export const zTag = z
   .string()
   .trim()
   .max(80)
   .regex(/^[A-Za-z0-9._~+-]*$/, 'Not a tag.')
   .optional();
 
-const common = {
+export const common = {
   email: zEmail,
   city: zText({ kind: 'title', min: 2, max: 80 }),
   country: zCountryCode,
@@ -68,6 +68,16 @@ const common = {
   utmCampaign: zTag,
 };
 
+/** A business's own answers (the same rules wherever they're checked). */
+export const businessAnswers = {
+  name: zText({ kind: 'personName', min: 2, max: 120 }),
+  businessName: zText({ kind: 'title', min: 2, max: 160 }),
+  businessType: zText({ kind: 'title', min: 2, max: 80 }),
+  branches: z.enum(BRANCHES),
+  whatsapp: zWhatsApp.optional(),
+  planInterest: z.enum(PLAN_INTEREST),
+};
+
 export const EarlyAccessInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('customer'),
@@ -77,12 +87,7 @@ export const EarlyAccessInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('business'),
     ...common,
-    name: zText({ kind: 'personName', min: 2, max: 120 }),
-    businessName: zText({ kind: 'title', min: 2, max: 160 }),
-    businessType: zText({ kind: 'title', min: 2, max: 80 }),
-    branches: z.enum(BRANCHES),
-    whatsapp: zWhatsApp.optional(),
-    planInterest: z.enum(PLAN_INTEREST),
+    ...businessAnswers,
   }),
 ]);
 export type EarlyAccessInput = z.infer<typeof EarlyAccessInput>;

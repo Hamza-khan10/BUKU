@@ -44,6 +44,11 @@ export function cookies(): LegalDocument {
                   'Same as above',
                 ],
                 [
+                  <code key="ea">buku_ea</code>,
+                  'While you fill in the early-access form, lets each answer be saved with the ones before. Holds only a random key; scripts can’t read it.',
+                  'Until you join, or 30 days',
+                ],
+                [
                   <code key="t">buku_theme</code>,
                   'Remembers light or dark colours, only if you choose one.',
                   '1 year',

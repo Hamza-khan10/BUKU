@@ -212,6 +212,8 @@
   );
 
   --animate-live: live 1.8s ease-out infinite;
+  /* "Tap here": a ring that grows a little and fades, again and again (the early-access phone). */
+  --animate-nudge: nudge 1.4s ease-out infinite;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-print: print 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-rise: rise 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -227,6 +229,17 @@
   70%,
   100% {
     box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+@keyframes nudge {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.06);
   }
 }
 

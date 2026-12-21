@@ -103,6 +103,13 @@ export function privacy(facts: SiteFacts): LegalDocument {
               until you ask us to remove it: write to <Contact value={facts.email.privacy} kind="email" /> and
               we’ll delete it.
             </p>
+            <p>
+              Your answers are saved as you go, from the moment you give your email and agree to it, so that
+              if you stop halfway we can email you once to help you finish. A small cookie in your browser
+              lets the form add each answer to the ones before; it holds only a random key. If you don’t
+              finish, what you gave is deleted 30 days after your last answer. When you join, it becomes your
+              place on the list.
+            </p>
           </>
         ),
       },

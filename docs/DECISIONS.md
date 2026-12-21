@@ -1725,3 +1725,38 @@ Now the form asks one question at a time, with the progress shown:
   left, so its token is always fresh. The fresh-page rule for pages with their own policy (#278)
   stays: checked with Cloudflare's test keys from an in-app arrival, through leaving the last step
   and coming back.
+
+**D-154 · Early access as a phone app, saved as you go.** The owner's verdict on D-153 (2026-12-20):
+still too plain, and anyone who stops halfway is lost. Their direction: a phone on the page that
+can really be used, the form inside it feeling like the BUKU app, every detail saved the moment it's
+given (above all the contact details, so BUKU can help someone who stopped), Apple's design
+principles throughout. Their choices: **email first, with consent**; on phones, **the app fills the
+screen** (no phone drawn inside a phone).
+
+- **The app:** a navigation bar (Back, "3 of 9", and "Saving…/Saved ✓" once answers are kept), the
+  progress line under it, screens that push in from the right and slide back on Back (a no-bounce
+  spring; a cross-fade with less motion), and the main button at the bottom in thumb reach ("Skip
+  for now" on the optional WhatsApp and a booker's name). The end is a screen in the app: "You're on
+  the list", and for a business its page as it'll be (`PlacePreview`, bare). From tablet width it's
+  inside a drawn phone (`PhoneFrame`: status bar, camera island, home bar, as tall as the window
+  allows), with "Try it here: this phone works" beside it and a ring on the first answer until it's
+  touched (CSS, so the server's page is the browser's; none with less motion).
+- **The order:** who's joining, then the email and a clear yes (the consent says the answers are
+  saved as they go, and, for a business, that BUKU may get in touch to help set up), with the bot
+  check on that screen. Then a business's WhatsApp (optional), name, kind, branches, plan, city, and
+  who to ask for; a booker's city and (optional) name.
+- **Saved as you go:** the email screen starts a draft (`POST /api/early-access/draft`: the bot
+  check, five starts an hour per address); each later screen adds its answers (`PATCH`, checked by
+  the finished form's rules; the email is set only at the start). The draft's key is 32 random bytes
+  in an `HttpOnly`, `SameSite=Strict` cookie (`__Host-buku_ea` over https); only its SHA-256 is
+  kept. Joining needs the draft (or, if it's gone, a fresh bot check: the app asks for one on the
+  email screen and finishes from there), and removes it, with any other unfinished one for the same
+  email and kind. Changing who's joining starts a new draft. Unfinished drafts are deleted 30 days
+  after their last answer. Table `waitlist_drafts` (migration 0003), STRICT, checked like the list.
+- **Following up:** the website can't send email yet (that's the platform's email service), so
+  unfinished sign-ups are for the owner to contact by hand, once, as the consent says
+  (`docs/DATABASE.md` has the query). Automated reminders wait for the email service.
+- **Checked:** unit tests on the store (node:sqlite with the real migrations), browser tests for the
+  flow, the saving, the cookie and accessibility (WCAG 2.2 AA, light and dark), and locally with
+  Cloudflare's test keys and a local D1: a full sign-up, one that stops halfway (kept), and one
+  whose cookie is lost before joining (asked to check again, then joined, nothing left behind).

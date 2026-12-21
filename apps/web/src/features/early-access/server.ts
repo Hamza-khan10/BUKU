@@ -1,6 +1,7 @@
 import 'server-only';
-import { createHmac } from 'node:crypto';
-import type { EarlyAccessInput } from './schema';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import type { DraftAnswers, DraftStart } from './draft-schema';
+import type { EarlyAccessInput, Kind } from './schema';
 
 /**
  * Early access on the server (D-134). Signups are kept in Cloudflare D1 (D-135), which only this
@@ -161,3 +162,137 @@ export function saveToTestStore(input: EarlyAccessInput, ipHash: string | null, 
   testRows.set(key, now);
   return 'joined';
 }
+
+// ── Saved as you go (D-154) ────────────────────────────────────────────────────────────────────
+
+/** Unfinished signups are kept this long after their last answer, then deleted. */
+export const DRAFT_DAYS = 30;
+const DAY = 86_400_000;
+
+/** A visitor's draft key: 256 random bits, kept only in their browser (a private cookie). */
+export const newDraftKey = () => randomBytes(32).toString('base64url');
+/** What's stored instead of the key: its SHA-256, so the table alone can't continue anyone's draft. */
+export const draftKeyHash = (key: string) => createHash('sha256').update(key).digest('hex');
+
+export type DraftOutcome = 'started' | 'slow_down';
+
+/**
+ * Start saving a visitor's answers: their email, who they are, their yes and where they came from.
+ * Drafts past their time are deleted first; a key that already had a draft (someone starting again)
+ * replaces it; from one address at most five starts an hour.
+ */
+export async function startDraft(
+  db: Db,
+  start: Omit<DraftStart, 'turnstileToken'>,
+  key: string,
+  previousKey: string | null,
+  ipHash: string | null,
+  now = new Date(),
+): Promise<DraftOutcome> {
+  await db
+    .prepare('DELETE FROM waitlist_drafts WHERE updated_at < ?1')
+    .bind(new Date(now.getTime() - DRAFT_DAYS * DAY).toISOString())
+    .run();
+  if (previousKey)
+    await db.prepare('DELETE FROM waitlist_drafts WHERE key_hash = ?1').bind(draftKeyHash(previousKey)).run();
+  if (ipHash) {
+    const since = new Date(now.getTime() - 3_600_000).toISOString();
+    const recent = await db
+      .prepare('SELECT count(*) AS n FROM waitlist_drafts WHERE ip_hash = ?1 AND created_at > ?2')
+      .bind(ipHash, since)
+      .first<{ n: number }>();
+    if ((recent?.n ?? 0) >= PER_ADDRESS_PER_HOUR) return 'slow_down';
+  }
+  const at = now.toISOString();
+  await db
+    .prepare(
+      `INSERT INTO waitlist_drafts (key_hash, email, kind, step, source, utm_source, utm_medium, utm_campaign,
+         ip_hash, consent_at, created_at, updated_at)
+       VALUES (?1, ?2, ?3, 'contact', ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9)`,
+    )
+    .bind(
+      draftKeyHash(key),
+      start.email,
+      start.kind,
+      start.source ?? null,
+      start.utmSource ?? null,
+      start.utmMedium ?? null,
+      start.utmCampaign ?? null,
+      ipHash,
+      at,
+    )
+    .run();
+  return 'started';
+}
+
+/** Add answers to a draft (merged into those already there); false if the key has no draft. */
+export async function saveDraftAnswers(db: Db, key: string, answers: DraftAnswers, now = new Date()) {
+  const { step, ...given } = answers;
+  const result = await db
+    .prepare(
+      `UPDATE waitlist_drafts SET answers = json_patch(answers, ?2), step = coalesce(?3, step), updated_at = ?4
+       WHERE key_hash = ?1`,
+    )
+    .bind(draftKeyHash(key), JSON.stringify(given), step ?? null, now.toISOString())
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** Whether this key has a draft (it passed the bot check when it started). */
+export async function hasDraft(db: Db, key: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 AS found FROM waitlist_drafts WHERE key_hash = ?1')
+    .bind(draftKeyHash(key))
+    .first<{ found: number }>();
+  return row !== null;
+}
+
+/**
+ * The signup is on the list: its draft goes, and any other unfinished one for the same email and
+ * kind (one whose cookie was lost or blocked), so nobody already on the list is chased to finish.
+ */
+export async function finishDraft(db: Db, key: string | null, email: string, kind: Kind): Promise<void> {
+  await db
+    .prepare('DELETE FROM waitlist_drafts WHERE key_hash = ?1 OR (email = ?2 AND kind = ?3)')
+    .bind(key ? draftKeyHash(key) : '', email, kind)
+    .run();
+}
+
+/** The browser tests' drafts: the same rules, kept in memory. */
+const testDrafts = new Map<
+  string,
+  { email: string; kind: Kind; answers: Record<string, string>; step: string; created: number }
+>();
+
+export const testDraftStore = {
+  start(
+    key: string,
+    who: { email: string; kind: Kind },
+    previousKey: string | null,
+    ipHash: string | null,
+    now = Date.now(),
+  ): DraftOutcome {
+    if (previousKey) testDrafts.delete(draftKeyHash(previousKey));
+    if (ipHash) {
+      const recent = (testAddresses.get(`draft:${ipHash}`) ?? []).filter((t) => now - t < 3_600_000);
+      if (recent.length >= PER_ADDRESS_PER_HOUR) return 'slow_down';
+      testAddresses.set(`draft:${ipHash}`, [...recent, now]);
+    }
+    testDrafts.set(draftKeyHash(key), { ...who, answers: {}, step: 'contact', created: now });
+    return 'started';
+  },
+  save(key: string, answers: DraftAnswers): boolean {
+    const draft = testDrafts.get(draftKeyHash(key));
+    if (!draft) return false;
+    const { step, ...given } = answers;
+    Object.assign(draft.answers, given);
+    if (step) draft.step = step;
+    return true;
+  },
+  has: (key: string) => testDrafts.has(draftKeyHash(key)),
+  finish(key: string | null, email: string, kind: Kind) {
+    if (key) testDrafts.delete(draftKeyHash(key));
+    for (const [hash, draft] of testDrafts)
+      if (draft.email === email && draft.kind === kind) testDrafts.delete(hash);
+  },
+};

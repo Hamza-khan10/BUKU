@@ -1,14 +1,14 @@
 import { EarlyAccessInput, fieldProblems, type Kind } from './schema';
 
 /**
- * The early-access flow (D-134), one question at a time. A business answers what's easy and about
- * the business first, and what's personal last; someone who books answers only what's needed. Each
- * step checks its own answers with the same rules as the server (schema.ts), so nothing is asked
- * twice and nothing wrong reaches the last step.
+ * The early-access flow (D-134, D-154), one question at a time. First who's joining, then their email
+ * and their yes: from there every answer is saved as it's given, so someone who stops halfway can be
+ * helped to finish. A business then answers about the business; someone who books, only where they
+ * are. Each step checks its own answers with the same rules as the server (schema.ts).
  */
 
 export type StepId =
-  'who' | 'business' | 'kind' | 'branches' | 'plan' | 'where' | 'name' | 'contact' | 'confirm';
+  'who' | 'contact' | 'whatsapp' | 'business' | 'kind' | 'branches' | 'plan' | 'where' | 'name';
 
 export interface Step {
   id: StepId;
@@ -19,20 +19,20 @@ export interface Step {
 const STEPS: Record<Kind, readonly Step[]> = {
   business: [
     { id: 'who', fields: ['kind'] },
+    { id: 'contact', fields: ['email', 'consent'] },
+    { id: 'whatsapp', fields: ['whatsapp'] },
     { id: 'business', fields: ['businessName'] },
     { id: 'kind', fields: ['businessType'] },
     { id: 'branches', fields: ['branches'] },
     { id: 'plan', fields: ['planInterest'] },
     { id: 'where', fields: ['city', 'country'] },
     { id: 'name', fields: ['name'] },
-    { id: 'contact', fields: ['email', 'whatsapp'] },
-    { id: 'confirm', fields: ['consent'] },
   ],
   customer: [
     { id: 'who', fields: ['kind'] },
+    { id: 'contact', fields: ['email', 'consent'] },
     { id: 'where', fields: ['city', 'country'] },
-    { id: 'contact', fields: ['email', 'name'] },
-    { id: 'confirm', fields: ['consent'] },
+    { id: 'name', fields: ['name'] },
   ],
 };
 
@@ -91,4 +91,14 @@ export function stepProblems(
 export function stepOf(kind: Kind, fields: readonly string[]): number {
   const i = STEPS[kind].findIndex((s) => s.fields.some((f) => fields.includes(f)));
   return i === -1 ? STEPS[kind].length - 1 : i;
+}
+
+/** What a step saves once answered (nothing before the email: that starts the saving). */
+export function answersOf(step: Step, values: Values): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of step.fields) {
+    const value = values[field]?.trim();
+    if (value && field !== 'kind' && field !== 'email' && field !== 'consent') out[field] = value;
+  }
+  return out;
 }
