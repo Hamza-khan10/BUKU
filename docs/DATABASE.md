@@ -21,7 +21,12 @@ the platform, in a Cloudflare D1 database bound to the website's Worker (D-135; 
 Cloudflare's SQLite product, not step D1 here). One STRICT table, `waitlist`
 (`apps/web/migrations/0001_waitlist.sql`): one row per email and kind, every field checked by
 the table as well as the website, the visitor's address only as a keyed hash. When BUKU opens,
-it is exported and the people on it are invited; nothing in the platform reads it.
+it is exported and the people on it are invited; nothing in the platform reads it. Beside it
+(2026-12-22, D-154), `waitlist_drafts` (`0003_early_access_drafts.sql`): the answers of someone
+still filling the form in, from their email and yes on, under the hash of a key only their browser
+holds; gone when they join, or 30 days after their last answer. To see who stopped halfway (to help
+them finish, once):
+`wrangler d1 execute buku-early-access --remote --command "SELECT email, kind, step, answers, updated_at FROM waitlist_drafts ORDER BY updated_at DESC"`.
 
 ---
 

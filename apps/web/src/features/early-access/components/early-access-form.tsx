@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, CalendarCheck, CircleCheck, Store } from 'lucide-react';
+import { CalendarCheck, Check, ChevronLeft, CircleAlert, Hand, Store } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
 import Script from 'next/script';
@@ -14,6 +14,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { LogoMark } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
@@ -23,8 +24,8 @@ import { ENTERPRISE, LAUNCH_PLANS, type PlanId } from '@/features/pricing/launch
 import { cn } from '@/lib/cn';
 import { KINDS_OF_BUSINESS } from '../kinds';
 import { BRANCHES, EarlyAccessInput, fieldProblems, PLAN_INTEREST, type Kind } from '../schema';
-import { detailsOf, stepOf, stepProblems, stepsFor, type Tags, type Values } from '../steps';
-import { StepProgress } from './progress';
+import { answersOf, detailsOf, stepOf, stepProblems, stepsFor, type Tags, type Values } from '../steps';
+import { PhoneFrame } from './phone-frame';
 
 export type { Tags } from '../steps';
 
@@ -71,21 +72,16 @@ const WHO = [
 /** "Something else": a kind of business the chips don't name, typed instead. */
 const OTHER = 'other';
 
-/*
- * Shape (globals.css): the form is a 16px panel; every field and choice inside it is 8px; buttons
- * and the one-tap answers are pills, as everywhere on the site.
- */
-const PANEL = 'rounded-lg bg-surface p-5 shadow-soft ring-1 ring-line sm:p-8';
-/** The question is the step's heading, and the label of its field where there's one field. */
-const QUESTION =
-  'text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink text-balance sm:text-[1.85rem]';
+/** The question is the screen's large title, and the label of its field where there's one field. */
+const QUESTION = 'text-[1.6rem] leading-[1.12] font-semibold tracking-[-0.03em] text-ink text-balance';
 const HINT = 'text-[0.95rem] leading-relaxed text-ink-2';
-const ROW = 'grid items-start gap-5 sm:grid-cols-2';
 const CHIP = cn(
   'flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-full border px-4 text-center text-[0.95rem] font-medium select-none',
-  'transition-[border-color,background-color,color,transform] duration-150 ease-(--ease-out) active:scale-[0.97]',
+  'transition-[border-color,background-color,color,transform] duration-150 ease-(--ease-out) active:scale-[0.96]',
   'has-[:focus-visible]:border-focus has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-focus/15',
 );
+const chipState = (chosen: boolean) =>
+  chosen ? 'border-brand bg-brand text-on-brand' : 'border-control bg-surface text-ink hover:border-ink-3';
 /** An answer with a line of detail under it (the plans), or a bigger one (who's joining). */
 const CARD = cn(
   'flex cursor-pointer touch-manipulation rounded-sm border select-none transition-[border-color,background-color,box-shadow,transform] duration-150 ease-(--ease-out) active:scale-[0.98]',
@@ -95,19 +91,26 @@ const cardState = (chosen: boolean) =>
   chosen
     ? 'border-brand bg-brand-soft/45 shadow-[inset_0_0_0_1px_var(--brand)]'
     : 'border-control bg-surface hover:border-ink-3';
-const chipState = (chosen: boolean) =>
-  chosen ? 'border-brand bg-brand text-on-brand' : 'border-control bg-surface text-ink hover:border-ink-3';
 
-/** A short pause after a tapped answer, so the choice is seen before the next question. */
+/** A short pause after a tapped answer, so the choice is seen before the next screen. */
 const ADVANCE_MS = 220;
 
+type Saving = 'off' | 'saving' | 'saved' | 'failed';
+
+const post = (path: string, method: 'POST' | 'PATCH', body: unknown) =>
+  fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-buku-csrf': '1' },
+    body: JSON.stringify(body),
+  });
+
 /**
- * The early-access form (D-134), one question at a time: who's joining, then, for a business, the
- * easy questions about the business before the personal ones, with the progress shown and the
- * page taking shape beside it. Each answer is checked as the server checks it before moving on.
- * The bot check (Cloudflare Turnstile, when the site has one) comes on the last step, so its token
- * is fresh when it's sent. Done, it says so plainly, the same whether or not the email was already
- * on the list.
+ * The early-access app (D-134, D-154): one screen at a time, like using BUKU on a phone. Who's
+ * joining, then their email and their yes: from there each answer is saved as it's given (so if
+ * they stop, BUKU can help them finish), with "Saved" in the top bar to say so. A business answers
+ * about the business, someone who books only where they are. Each screen is checked as the server
+ * checks it. The bot check (Cloudflare Turnstile, when the site has one) is on the email screen,
+ * where saving starts. On a phone the app is the screen; from tablet width it's in a phone.
  */
 export function EarlyAccessForm({
   siteKey,
@@ -135,9 +138,9 @@ export function EarlyAccessForm({
   /** Countries by name, named on the server (the browser's names can differ: see countryOptions). */
   countries: Option[];
   tags: Tags;
-  /** The page's heading and lead, beside (or above) the form. */
+  /** The page's heading and lead, beside (or above) the app. */
   intro: ReactNode;
-  /** What joining gets you: beside the form, until a business's own page can show instead. */
+  /** What joining gets you: beside the phone, or under the app on a phone. */
   points: ReactNode;
 }) {
   const reduce = useReducedMotion();
@@ -159,11 +162,16 @@ export function EarlyAccessForm({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ email: string } | null>(null);
+  const [saving, setSaving] = useState<Saving>('off');
+  /** Who and which email a draft was started for (a change of either starts a new one). */
+  const [startedWith, setStartedWith] = useState<string | null>(null);
   const [scriptReady, setScriptReady] = useState(false);
   /** Counts "Something else" choices: each one moves the focus to the field to type the kind in. */
   const [typeOther, setTypeOther] = useState(0);
-  /** What a screen reader hears when the question changes (nothing on page load). */
+  /** What a screen reader hears when the screen changes (nothing on page load). */
   const [announce, setAnnounce] = useState('');
+  /** Until the phone is first touched, a hint says it works. */
+  const [touched, setTouched] = useState(false);
   const token = useRef<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -172,11 +180,16 @@ export function EarlyAccessForm({
   /** A tap or click chose this answer (a keyboard user moves on with Continue, not on arrowing). */
   const tapped = useRef(false);
   const advance = useRef<number | null>(null);
+  /** The saved answers couldn't be found when joining: the email screen's check finishes instead. */
+  const rejoin = useRef(false);
+  /** The last answer still being saved: joining waits for it, so the two never cross. */
+  const pending = useRef<Promise<void>>(Promise.resolve());
   const formId = useId();
 
   const steps = stepsFor(kind);
   const step = steps[Math.min(index, steps.length - 1)]!;
   const last = index === steps.length - 1;
+  const business = kind === 'business';
 
   // The bot check needs this page's own security policy, which a browser applies only to a page it
   // loads fresh. The proxy makes every visit here a fresh load; if one still arrived in-app (the
@@ -187,7 +200,7 @@ export function EarlyAccessForm({
     if (first && new URL(first.name).pathname !== window.location.pathname) window.location.reload();
   }, [siteKey]);
 
-  // The new question takes the focus: its field, or its chosen answer, or its first answer.
+  // The new screen's question takes the focus: its field, or its chosen answer, or its first one.
   useEffect(() => {
     if (!moved.current) return;
     const frame = requestAnimationFrame(() => {
@@ -197,24 +210,30 @@ export function EarlyAccessForm({
         here?.querySelector<HTMLElement>('[data-first]') ??
         here?.querySelector<HTMLElement>('input:checked') ??
         here?.querySelector<HTMLElement>('input, select');
-      // On a phone, a long answer list can leave the card's top above the screen: bring it back.
-      const card = stage.current?.closest('form');
-      if (card && card.getBoundingClientRect().top < 72)
-        card.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      // On a phone, a long screen can leave the app's top above the screen: bring it back.
+      const app = stage.current?.closest('form');
+      if (app && app.getBoundingClientRect().top < 72)
+        app.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [index, step.id, reduce]);
+
+  // Joined: the focus goes to the news (the button that had it is gone).
+  useEffect(() => {
+    if (done)
+      stage.current?.querySelector<HTMLElement>('[data-step="done"] h2')?.focus({ preventScroll: true });
+  }, [done]);
 
   useEffect(() => {
     if (typeOther)
       stage.current?.querySelector<HTMLElement>('input[name="businessType"][type="text"]')?.focus();
   }, [typeOther]);
 
-  // The bot check, on the last step only: rendered when it's reached, removed when it's left, so
-  // the token is always fresh (one is good for five minutes, and for one try).
+  // The bot check, on the email screen only: rendered when it's reached, removed when it's left, so
+  // the token is fresh when saving starts (one is good for five minutes, and for one try).
   useEffect(() => {
-    if (!siteKey || step.id !== 'confirm' || !scriptReady || !box.current || !window.turnstile) return;
+    if (!siteKey || step.id !== 'contact' || !scriptReady || !box.current || !window.turnstile) return;
     const api = window.turnstile;
     const id = api.render(box.current, {
       sitekey: siteKey,
@@ -256,8 +275,110 @@ export function EarlyAccessForm({
     setAnnounce(`Step ${String(to + 1)}`);
   }, []);
 
-  /** Check this step's answers; on, if they're right; else the problems, and the first one focused. */
-  const next = (answers: Values = values) => {
+  /** Save what a screen answered, without holding anyone up; "Saved" says it's done. */
+  const save = (answers: Record<string, string>, stepId: string) => {
+    if (!startedWith) return;
+    setSaving('saving');
+    pending.current = post('/api/early-access/draft', 'PATCH', { ...answers, step: stepId })
+      .then((res) => setSaving(res.ok ? 'saved' : 'failed'))
+      .catch(() => setSaving('failed'));
+  };
+
+  /** Start saving, from the email screen: the bot check's token, their email and their yes. */
+  const start = async () => {
+    const email = values.email?.trim().toLowerCase() ?? '';
+    if (startedWith === `${kind} ${email}`) return true;
+    if (siteKey && !token.current) {
+      setProblem('The check above the button is still running. Try again in a moment.');
+      return false;
+    }
+    setBusy(true);
+    try {
+      const res = await post('/api/early-access/draft', 'POST', {
+        kind,
+        email,
+        consent,
+        ...Object.fromEntries(Object.entries(tags).filter(([, v]) => v)),
+        ...(token.current && { turnstileToken: token.current }),
+      });
+      if (res.ok) {
+        setStartedWith(`${kind} ${email}`);
+        setSaving('saved');
+        return true;
+      }
+      const body = (await res.json().catch(() => null)) as {
+        error?: { message?: string; fields?: Record<string, string> };
+      } | null;
+      if (body?.error?.fields) setErrors(body.error.fields);
+      setProblem(body?.error?.message ?? 'That didn’t go through. Please try again.');
+      token.current = null;
+      if (box.current) window.turnstile?.reset();
+      return false;
+    } catch {
+      setProblem('We couldn’t reach BUKU. Check your connection and try again.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Join: everything checked once more, then onto the list (the saved answers go with it). With
+   * `checked`, the email screen's fresh bot check goes too, for when the saved answers can't be found
+   * (cookies blocked, or more than 30 days since the last answer).
+   */
+  const join = async (answers: Values, checked = false) => {
+    const parsed = EarlyAccessInput.safeParse(detailsOf(kind, answers, consent, tags));
+    if (!parsed.success) {
+      const found = fieldProblems(parsed.error);
+      setErrors(found);
+      const at = stepOf(kind, Object.keys(found));
+      if (at !== index) go(at, -1);
+      return;
+    }
+    setBusy(true);
+    try {
+      await pending.current;
+      const res = await post('/api/early-access', 'POST', {
+        details: parsed.data,
+        ...(checked && token.current && { turnstileToken: token.current }),
+      });
+      if (res.ok) {
+        moved.current = true;
+        setDone({ email: parsed.data.email });
+        setAnnounce('You’re on the list');
+        return;
+      }
+      const body = (await res.json().catch(() => null)) as {
+        error?: { code?: string; message?: string; fields?: Record<string, string> };
+      } | null;
+      if (body?.error?.code === 'BOT_CHECK_FAILED') {
+        // No saved answers to finish from: one more check, on the email screen, and Continue joins.
+        rejoin.current = true;
+        setStartedWith(null);
+        setSaving('off');
+        token.current = null;
+        const contact = stepOf(kind, ['email']);
+        if (contact === index) window.turnstile?.reset();
+        else go(contact, -1);
+        setProblem('One more check to finish. When it’s done, press Continue.');
+        return;
+      }
+      if (body?.error?.fields) {
+        setErrors(body.error.fields);
+        const at = stepOf(kind, Object.keys(body.error.fields));
+        if (at !== index) go(at, -1);
+      }
+      setProblem(body?.error?.message ?? 'That didn’t go through. Please try again.');
+    } catch {
+      setProblem('We couldn’t reach BUKU. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Check this screen's answers; on, if they're right (saved as they go); else the problems. */
+  const next = async (answers: Values = values) => {
     const found = stepProblems(step, kind, answers, consent, tags);
     if (Object.keys(found).length > 0) {
       setErrors(found);
@@ -267,13 +388,35 @@ export function EarlyAccessForm({
       return;
     }
     setErrors({});
-    go(index + 1, 1);
+    if (step.id === 'contact' && rejoin.current) {
+      if (siteKey && !token.current) {
+        setProblem('The check above the button is still running. Try again in a moment.');
+        return;
+      }
+      rejoin.current = false;
+      await join(answers, true);
+      return;
+    }
+    if (step.id === 'contact') {
+      if (!(await start())) return;
+    } else if (step.id !== 'who' && !last) save(answersOf(step, answers), step.id); // the last goes with joining
+    if (last) await join(answers);
+    else go(index + 1, 1);
+  };
+
+  /** An optional answer left out: nothing saved for it, on to the next. */
+  const skip = () => {
+    const cleared = { ...values };
+    for (const field of step.fields) cleared[field] = '';
+    setValues(cleared);
+    setErrors({});
+    if (last) void join(cleared);
+    else go(index + 1, 1);
   };
 
   /**
    * A tapped or clicked answer moves on by itself, after a beat (also when it was already chosen);
    * one chosen with the keyboard waits for Continue, so arrowing through the answers never jumps.
-   * The press marks it (pointer down), the click that follows acts on it.
    */
   const onTap = (e: PointerEvent) => {
     tapped.current = e.button === 0;
@@ -285,80 +428,12 @@ export function EarlyAccessForm({
     advance.current = window.setTimeout(then, reduce ? 0 : ADVANCE_MS);
   };
 
-  const submit = async () => {
-    setProblem(null);
-    const parsed = EarlyAccessInput.safeParse(detailsOf(kind, values, consent, tags));
-    if (!parsed.success) {
-      const found = fieldProblems(parsed.error);
-      setErrors(found);
-      const at = stepOf(kind, Object.keys(found));
-      if (at !== index) go(at, -1);
-      return;
-    }
-    if (siteKey && !token.current) {
-      setProblem('The check above the button is still running. Try again in a moment.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await fetch('/api/early-access', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-buku-csrf': '1' },
-        body: JSON.stringify({ details: parsed.data, turnstileToken: token.current ?? undefined }),
-      });
-      if (res.ok) {
-        setDone({ email: parsed.data.email });
-        return;
-      }
-      const body = (await res.json().catch(() => null)) as {
-        error?: { message?: string; fields?: Record<string, string> };
-      } | null;
-      if (body?.error?.fields) {
-        setErrors(body.error.fields);
-        const at = stepOf(kind, Object.keys(body.error.fields));
-        if (at !== index) go(at, -1);
-      }
-      setProblem(body?.error?.message ?? 'That didn’t go through. Please try again.');
-      // A token is good for one try: a fresh check for the next.
-      token.current = null;
-      if (box.current) window.turnstile?.reset();
-    } catch {
-      setProblem('We couldn’t reach BUKU. Check your connection and try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (last) void submit();
-    else next();
+    void next();
   };
 
-  const business = kind === 'business';
-  const showPlace = business && index > 0;
-  const place = (
-    <PlacePreview name={values.businessName ?? ''} kind={values.businessType ?? ''} city={values.city} />
-  );
-
-  if (done)
-    return (
-      <Layout intro={intro} aside={business ? place : points} after={null}>
-        <div role="status" className={cn(PANEL, 'flex flex-col items-start gap-4')}>
-          <span aria-hidden className="grid size-11 place-items-center rounded-full bg-ok-soft text-ok">
-            <CircleCheck className="size-6" />
-          </span>
-          <h2 className="type-heading">You’re on the list</h2>
-          <p className="text-ink-2">
-            We’ll email <span className="font-semibold text-ink">{done.email}</span> when BUKU opens
-            {values.city?.trim() ? ` in ${values.city.trim()}` : ''}.
-            {business && ' We’ll also get in touch to help you set up.'}
-          </p>
-        </div>
-      </Layout>
-    );
-
-  // ── The questions ──────────────────────────────────────────────────────────────────────────
+  // ── The screens ────────────────────────────────────────────────────────────────────────────
   const text = (
     key: string,
     label: ReactNode,
@@ -395,7 +470,7 @@ export function EarlyAccessForm({
         required={opts.required}
         data-first={opts.first ? '' : undefined}
         spellCheck={opts.type === 'email' || opts.type === 'tel' ? false : undefined}
-        className={opts.question ? 'h-14 text-[1.05rem]' : undefined}
+        className={opts.question ? 'h-13 text-[1.05rem]' : undefined}
       />
     </Field>
   );
@@ -436,7 +511,7 @@ export function EarlyAccessForm({
                 layout === 'grid'
                   ? cn(
                       CARD,
-                      'min-h-14 flex-col items-start justify-center px-4 py-2.5 text-left',
+                      'min-h-[4.5rem] flex-col items-start justify-center px-3.5 py-2.5 text-left',
                       cardState(on),
                     )
                   : cn(CHIP, chipState(on)),
@@ -450,14 +525,14 @@ export function EarlyAccessForm({
                 onChange={() => onPick(o.value)}
                 onClick={() => {
                   if (o.value === OTHER) tapped.current = false;
-                  else afterTap(() => next({ ...values, [key]: o.value }));
+                  else afterTap(() => void next({ ...values, [key]: o.value }));
                 }}
                 className="sr-only"
               />
               {layout === 'grid' ? (
                 <>
                   <span className="text-[0.95rem] font-semibold text-ink">{o.label}</span>
-                  {o.detail && <span className="text-[0.82rem] text-ink-2">{o.detail}</span>}
+                  {o.detail && <span className="text-[0.8rem] leading-snug text-ink-2">{o.detail}</span>}
                 </>
               ) : (
                 o.label
@@ -474,33 +549,25 @@ export function EarlyAccessForm({
     </fieldset>
   );
 
-  const country = (
-    <Field label="Country" required error={errors.country}>
-      <Select name="country" value={values.country} onChange={(e) => set('country', e.target.value)}>
-        {countries.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </Select>
-    </Field>
-  );
-
-  let question: ReactNode;
+  let screen: ReactNode;
   switch (step.id) {
     case 'who':
-      question = (
+      screen = (
         <fieldset className="flex min-w-0 flex-col gap-5">
           <legend className={cn(QUESTION, 'mb-2 p-0')}>Who’s joining?</legend>
           <p className={HINT}>A few quick questions, one at a time. It takes about a minute.</p>
           <div className="grid gap-2.5">
-            {WHO.map(({ value, label, detail, Icon }) => {
+            {WHO.map(({ value, label, detail, Icon }, i) => {
               const chosen = kind === value;
               return (
                 <label
                   key={value}
                   onPointerDown={onTap}
-                  className={cn(CARD, 'min-h-16 items-center gap-3 px-3.5 py-3', cardState(chosen))}
+                  className={cn(
+                    CARD,
+                    'relative min-h-[4.5rem] items-center gap-3 px-3.5 py-3',
+                    cardState(chosen),
+                  )}
                 >
                   <input
                     type="radio"
@@ -517,7 +584,7 @@ export function EarlyAccessForm({
                   <span
                     aria-hidden
                     className={cn(
-                      'grid size-10 shrink-0 place-items-center rounded-[6px] transition-colors duration-200',
+                      'grid size-11 shrink-0 place-items-center rounded-[10px] transition-colors duration-200',
                       chosen ? 'bg-brand text-on-brand' : 'bg-sunken text-ink-2',
                     )}
                   >
@@ -527,6 +594,15 @@ export function EarlyAccessForm({
                     <span className="font-semibold text-ink">{label}</span>
                     <span className="text-[0.85rem] leading-snug text-ink-2">{detail}</span>
                   </span>
+                  {/* Until the phone is first touched, the first answer pulses: this works. CSS
+                      decides (not useReducedMotion, unknown on the server), so the page the server
+                      draws is the page the browser keeps; with less motion it isn't seen at all. */}
+                  {!touched && i === 0 && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 hidden rounded-sm opacity-0 ring-2 ring-spark motion-safe:animate-nudge md:block"
+                    />
+                  )}
                 </label>
               );
             })}
@@ -534,8 +610,72 @@ export function EarlyAccessForm({
         </fieldset>
       );
       break;
+    case 'contact':
+      screen = (
+        <div className="flex flex-col gap-5">
+          {heading(
+            'Where should we send your invite?',
+            business
+              ? 'We’ll email you the day BUKU opens, and get in touch to help you set up.'
+              : 'One email the day BUKU opens. Nothing else unless you ask.',
+          )}
+          {text('email', 'Email', {
+            required: true,
+            type: 'email',
+            inputMode: 'email',
+            autoComplete: 'email',
+            maxLength: 254,
+            placeholder: 'you@example.com',
+            first: true,
+          })}
+          <div className="flex flex-col gap-1.5">
+            <label className="flex cursor-pointer items-start gap-3 rounded-sm bg-sunken/70 p-3.5 text-[0.9rem] leading-relaxed text-ink-2">
+              <input
+                type="checkbox"
+                name="consent"
+                checked={consent}
+                onChange={(e) => {
+                  setConsent(e.target.checked);
+                  setErrors(({ consent: _gone, ...rest }) => rest);
+                }}
+                aria-invalid={errors.consent ? true : undefined}
+                aria-describedby={errors.consent ? `${formId}-consent-error` : undefined}
+                className="mt-[0.2rem] size-[1.1rem] shrink-0 cursor-pointer accent-[var(--brand)]"
+              />
+              <span>
+                Email me about early access{business ? ', and contact me to help set up my business' : ''}.
+                Save my answers as I go, so you can help if I stop halfway. I can ask to be removed at any
+                time (
+                <Link href="/legal/privacy#early-access" className="font-medium text-brand-ink underline">
+                  privacy
+                </Link>
+                ).
+              </span>
+            </label>
+            {errors.consent && (
+              <p id={`${formId}-consent-error`} className="pl-1 text-sm font-medium text-danger">
+                {errors.consent}
+              </p>
+            )}
+          </div>
+          {siteKey && <div ref={box} className="min-h-[65px]" />}
+        </div>
+      );
+      break;
+    case 'whatsapp':
+      screen = text('whatsapp', 'Want help on WhatsApp?', {
+        question: true,
+        type: 'tel',
+        inputMode: 'tel',
+        autoComplete: 'tel',
+        maxLength: 24,
+        placeholder: '+92 300 1234567',
+        hint: 'Add your number and we’ll message you to help you set up. Only for that.',
+        first: true,
+      });
+      break;
     case 'business':
-      question = text('businessName', 'What’s your business called?', {
+      screen = text('businessName', 'What’s your business called?', {
         question: true,
         required: true,
         autoComplete: 'organization',
@@ -546,7 +686,7 @@ export function EarlyAccessForm({
       });
       break;
     case 'kind':
-      question = (
+      screen = (
         <div className="flex flex-col gap-4">
           {chips(
             'businessType',
@@ -588,7 +728,7 @@ export function EarlyAccessForm({
       );
       break;
     case 'branches':
-      question = chips(
+      screen = chips(
         'branches',
         'How many branches do you have?',
         'Counting this one. A branch is a place customers come to.',
@@ -599,7 +739,7 @@ export function EarlyAccessForm({
       );
       break;
     case 'plan':
-      question = chips(
+      screen = chips(
         'planInterest',
         'Which plan would you consider?',
         'Prices are set at launch. Your answer helps us set them fairly.',
@@ -610,231 +750,257 @@ export function EarlyAccessForm({
       );
       break;
     case 'where':
-      question = (
-        <div className="flex flex-col gap-6">
+      screen = (
+        <div className="flex flex-col gap-5">
           {heading(
             business ? 'Where is it?' : 'Where are you?',
             business
               ? 'BUKU opens city by city. We’ll tell you the day it opens there.'
               : 'We’ll tell you the day BUKU opens near you.',
           )}
-          <div className={ROW}>
-            {text('city', 'City', {
-              required: true,
-              autoComplete: 'address-level2',
-              maxLength: 80,
-              first: true,
-            })}
-            {country}
-          </div>
+          {text('city', 'City', {
+            required: true,
+            autoComplete: 'address-level2',
+            maxLength: 80,
+            first: true,
+          })}
+          <Field label="Country" required error={errors.country}>
+            <Select name="country" value={values.country} onChange={(e) => set('country', e.target.value)}>
+              {countries.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
       );
       break;
     case 'name':
-      question = text('name', 'Who should we ask for?', {
+      screen = text('name', business ? 'Who should we ask for?' : 'What should we call you?', {
         question: true,
-        required: true,
+        required: business,
         autoComplete: 'name',
         maxLength: 120,
         placeholder: 'Your name',
-        hint: 'So we know who we’re talking to when we call to help you set up.',
+        hint: business
+          ? 'So we know who we’re talking to when we help you set up.'
+          : 'Only so our email can say hello. You can skip it.',
         first: true,
       });
       break;
-    case 'contact':
-      question = (
-        <div className="flex flex-col gap-6">
-          {heading(
-            'Where should we send your invite?',
-            business
-              ? 'An email the day BUKU opens, and a call to help you set up.'
-              : 'One email the day BUKU opens. Nothing else unless you ask.',
-          )}
-          {business ? (
-            <div className="flex flex-col gap-5">
-              {text('email', 'Email', {
-                required: true,
-                type: 'email',
-                inputMode: 'email',
-                autoComplete: 'email',
-                maxLength: 254,
-                first: true,
-              })}
-              {text('whatsapp', 'WhatsApp number', {
-                type: 'tel',
-                inputMode: 'tel',
-                autoComplete: 'tel',
-                maxLength: 24,
-                placeholder: '+92 300 1234567',
-                hint: 'Only to help you set up.',
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5">
-              {text('email', 'Email', {
-                required: true,
-                type: 'email',
-                inputMode: 'email',
-                autoComplete: 'email',
-                maxLength: 254,
-                first: true,
-              })}
-              {text('name', 'Your name', { autoComplete: 'name', maxLength: 120 })}
-            </div>
-          )}
-        </div>
-      );
-      break;
-    case 'confirm':
-      question = (
-        <div className="flex flex-col gap-6">
-          {heading(
-            'Last step',
-            <>
-              We’ll write to{' '}
-              <span className="font-semibold [overflow-wrap:anywhere] text-ink">{values.email?.trim()}</span>{' '}
-              the day BUKU opens{values.city?.trim() ? ` in ${values.city.trim()}` : ''}.
-            </>,
-          )}
-          <div className="flex flex-col gap-1.5">
-            <label className="flex cursor-pointer items-start gap-3 rounded-sm bg-sunken/60 p-4 text-[0.95rem] leading-relaxed text-ink-2">
-              <input
-                type="checkbox"
-                name="consent"
-                checked={consent}
-                onChange={(e) => {
-                  setConsent(e.target.checked);
-                  setErrors(({ consent: _gone, ...rest }) => rest);
-                }}
-                aria-invalid={errors.consent ? true : undefined}
-                aria-describedby={errors.consent ? `${formId}-consent-error` : undefined}
-                data-first=""
-                className="mt-[0.25rem] size-[1.1rem] shrink-0 cursor-pointer accent-[var(--brand)]"
-              />
-              <span>
-                Email me when BUKU opens{business ? ', and contact me to help set up my business' : ''}. I can
-                ask to be removed at any time (
-                <Link href="/legal/privacy#early-access" className="font-medium text-brand-ink underline">
-                  privacy
-                </Link>
-                ).
-              </span>
-            </label>
-            {errors.consent && (
-              <p id={`${formId}-consent-error`} className="pl-1 text-sm font-medium text-danger">
-                {errors.consent}
-              </p>
-            )}
-          </div>
-          {siteKey && <div ref={box} className="min-h-[65px]" />}
-        </div>
-      );
-      break;
   }
 
-  const offset = reduce ? 0 : 28;
+  const optional = step.id === 'whatsapp' || (step.id === 'name' && !business);
+  // How far screens travel: a full screen in, a little out (as a phone's navigation); none at all
+  // when less motion is wanted (they cross-fade instead).
+  const into = reduce ? '0%' : '100%';
+  const away = reduce ? '0%' : '-30%';
+
   return (
-    <Layout intro={intro} aside={showPlace ? place : points} after={points}>
-      <form
-        noValidate
-        onSubmit={onSubmit}
-        className={cn(PANEL, 'flex scroll-mt-24 flex-col gap-7 overflow-hidden')}
-      >
-        <StepProgress step={index + 1} of={steps.length} />
-        <p className="sr-only" aria-live="polite">
-          {announce && `${announce} of ${String(steps.length)}`}
-        </p>
-
-        <div ref={stage} className="relative min-h-[17rem]">
-          <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-            <motion.div
-              key={`${kind}-${step.id}`}
-              data-step={step.id}
-              custom={direction}
-              variants={{
-                enter: (dir: 1 | -1) => ({ x: dir * offset, opacity: 0 }),
-                at: { x: 0, opacity: 1 },
-                leave: (dir: 1 | -1) => ({ x: dir * -offset, opacity: 0 }),
-              }}
-              initial="enter"
-              animate="at"
-              exit="leave"
-              transition={
-                reduce
-                  ? { duration: 0.15, ease: 'easeOut' }
-                  : { x: { type: 'spring', bounce: 0, duration: 0.38 }, opacity: { duration: 0.2 } }
-              }
-            >
-              {question}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-
-        {siteKey && (
-          <Script
-            src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-            strategy="afterInteractive"
-            nonce={nonce}
-            onReady={() => setScriptReady(true)}
-          />
-        )}
-
-        {problem && (
-          <p role="alert" className="text-sm font-medium text-danger">
-            {problem}
-          </p>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-          {index > 0 ? (
-            <Button type="button" variant="ghost" onClick={() => go(index - 1, -1)}>
-              <ArrowLeft aria-hidden />
-              Back
-            </Button>
-          ) : (
-            <span />
+    <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-[minmax(0,1fr)_auto] md:gap-12 lg:gap-20">
+      <div className="flex flex-col gap-6 md:sticky md:top-28 md:pt-6">
+        {intro}
+        <div className="hidden md:block">{points}</div>
+        {/* From tablet width, a word that the phone beside this works. */}
+        <p
+          aria-hidden
+          className={cn(
+            'hidden items-center gap-2.5 text-[0.95rem] font-medium text-ink transition-opacity duration-500 md:flex',
+            touched && 'opacity-0',
           )}
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={busy}
-            className={last ? 'w-full sm:w-auto' : undefined}
+        >
+          <span className="grid size-9 place-items-center rounded-full bg-spark/25 text-ink">
+            <Hand className="size-[1.1rem]" />
+          </span>
+          Try it here: this phone works. Tap an answer to start.
+        </p>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-10">
+        <PhoneFrame>
+          <form
+            noValidate
+            onSubmit={onSubmit}
+            onPointerDown={() => setTouched(true)}
+            onFocus={() => setTouched(true)}
+            aria-label="Join the early-access list"
+            className={cn(
+              'relative flex scroll-mt-20 flex-col overflow-clip bg-surface',
+              // A phone: the app fills the screen below the site's header.
+              '-mx-4 min-h-[calc(100dvh-4rem)] border-y border-line sm:mx-0 sm:min-h-[40rem] sm:rounded-lg sm:border sm:shadow-soft',
+              // In the drawn phone: exactly its screen, below the camera island.
+              'md:mx-0 md:h-full md:min-h-0 md:rounded-none md:border-0 md:pt-12 md:shadow-none',
+            )}
           >
-            {last ? 'Join the early-access list' : 'Continue'}
-          </Button>
-        </div>
-      </form>
-    </Layout>
+            {/* The app's top bar: back, where you are, and whether your answers are saved. */}
+            <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-3">
+              <div className="flex w-24 justify-start">
+                {index > 0 && !done ? (
+                  <button
+                    type="button"
+                    onClick={() => go(index - 1, -1)}
+                    className="-ml-1 flex h-11 items-center gap-0.5 rounded-full px-1.5 text-[0.95rem] font-medium text-brand-ink transition-opacity active:opacity-60"
+                  >
+                    <ChevronLeft aria-hidden className="size-5" />
+                    Back
+                  </button>
+                ) : (
+                  <LogoMark className="ml-1 size-7" />
+                )}
+              </div>
+              <span aria-hidden className="tabular text-[0.85rem] font-semibold text-ink">
+                {done ? 'Early access' : `${String(index + 1)} of ${String(steps.length)}`}
+              </span>
+              <div className="flex w-24 justify-end pr-1">{!done && <SaveState saving={saving} />}</div>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Your progress"
+              aria-valuemin={1}
+              aria-valuemax={steps.length}
+              aria-valuenow={done ? steps.length : index + 1}
+              aria-valuetext={done ? 'Done' : `Step ${String(index + 1)} of ${String(steps.length)}`}
+              className="h-[3px] shrink-0 bg-sunken"
+            >
+              <motion.div
+                className="h-full origin-left bg-brand"
+                initial={false}
+                animate={{ scaleX: done ? 1 : (index + 1) / steps.length }}
+                transition={reduce ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.45 }}
+              />
+            </div>
+            <p className="sr-only" aria-live="polite">
+              {announce && (done ? announce : `${announce} of ${String(steps.length)}`)}
+            </p>
+
+            <div ref={stage} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+                <motion.div
+                  key={done ? 'done' : `${kind}-${step.id}`}
+                  data-step={done ? 'done' : step.id}
+                  custom={direction}
+                  // Like a phone's navigation: forward pushes the next screen in from the right and
+                  // the last one slides a little left; back does the reverse.
+                  variants={{
+                    enter: (dir: 1 | -1) => ({ x: dir === 1 ? into : away, opacity: reduce ? 0 : 1 }),
+                    at: { x: '0%', opacity: 1 },
+                    leave: (dir: 1 | -1) => ({ x: dir === 1 ? away : into, opacity: reduce ? 0 : 0.6 }),
+                  }}
+                  initial="enter"
+                  animate="at"
+                  exit="leave"
+                  transition={
+                    reduce
+                      ? { duration: 0.15, ease: 'easeOut' }
+                      : { x: { type: 'spring', bounce: 0, duration: 0.42 }, opacity: { duration: 0.25 } }
+                  }
+                  className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-surface px-5 pt-6 pb-4"
+                >
+                  {done ? (
+                    <Joined email={done.email} city={values.city} business={business} values={values} />
+                  ) : (
+                    screen
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {siteKey && (
+              <Script
+                src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+                strategy="afterInteractive"
+                nonce={nonce}
+                onReady={() => setScriptReady(true)}
+              />
+            )}
+
+            {!done && (
+              <div className="sticky bottom-0 flex shrink-0 flex-col gap-2.5 border-t border-line bg-surface/95 px-5 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur md:pb-7">
+                {problem && (
+                  <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-danger">
+                    <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    {problem}
+                  </p>
+                )}
+                <Button type="submit" variant="primary" size="lg" loading={busy} block>
+                  {last ? 'Join the early-access list' : 'Continue'}
+                </Button>
+                {optional && (
+                  <Button type="button" variant="ghost" onClick={skip} block>
+                    Skip for now
+                  </Button>
+                )}
+              </div>
+            )}
+          </form>
+        </PhoneFrame>
+        <div className="md:hidden">{points}</div>
+      </div>
+    </div>
   );
 }
 
-/**
- * The page around the form: the heading and lead, then (on wide screens, beside the form) the
- * business's page taking shape or what joining gets you; on phones the form comes straight after
- * the heading, and the rest after the form.
- */
-function Layout({
-  intro,
-  aside,
-  after,
-  children,
-}: {
-  intro: ReactNode;
-  aside: ReactNode;
-  after: ReactNode;
-  children: ReactNode;
-}) {
+/** "Saved", once answers are being kept: the visitor can see nothing is lost if they stop. */
+function SaveState({ saving }: { saving: Saving }) {
+  if (saving === 'off') return null;
   return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-16">
-      <div className="flex flex-col gap-6 lg:sticky lg:top-28">
-        {intro}
-        <div className="hidden lg:block">{aside}</div>
-      </div>
-      <div className="flex min-w-0 flex-col gap-10">
-        {children}
-        {after && <div className="lg:hidden">{after}</div>}
-      </div>
+    <span
+      className={cn(
+        'flex items-center gap-1 text-[0.8rem] font-medium',
+        saving === 'failed' ? 'text-danger' : 'text-ink-3',
+      )}
+    >
+      {saving === 'saving' && 'Saving…'}
+      {saving === 'saved' && (
+        <>
+          <Check aria-hidden className="size-3.5 text-ok" strokeWidth={3} />
+          Saved
+        </>
+      )}
+      {saving === 'failed' && 'Not saved'}
+    </span>
+  );
+}
+
+/** The last screen: on the list, and, for a business, its page as it'll be. */
+function Joined({
+  email,
+  city,
+  business,
+  values,
+}: {
+  email: string;
+  city: string | undefined;
+  business: boolean;
+  values: Values;
+}) {
+  const reduce = useReducedMotion();
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <motion.span
+        aria-hidden
+        className="grid size-14 place-items-center rounded-full bg-ok-soft text-ok"
+        initial={reduce ? false : { scale: 0.6, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ type: 'spring', bounce: 0.35, duration: 0.5 }}
+      >
+        <Check className="size-7" strokeWidth={2.5} />
+      </motion.span>
+      <h2 tabIndex={-1} className={cn(QUESTION, 'outline-none')}>
+        You’re on the list
+      </h2>
+      <p className={HINT}>
+        We’ll email <span className="font-semibold [overflow-wrap:anywhere] text-ink">{email}</span> when BUKU
+        opens{city?.trim() ? ` in ${city.trim()}` : ''}.
+        {business && ' We’ll also get in touch to help you set up.'}
+      </p>
+      {business && (
+        <div className="flex w-full flex-col gap-2 pt-2">
+          <p className="text-[0.85rem] font-semibold text-ink-2">Your place on BUKU</p>
+          <PlacePreview bare name={values.businessName ?? ''} kind={values.businessType ?? ''} city={city} />
+        </div>
+      )}
     </div>
   );
 }

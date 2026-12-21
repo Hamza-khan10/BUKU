@@ -3,11 +3,19 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EarlyAccessInput, fieldProblems } from '../src/features/early-access/schema';
 import {
+  DRAFT_DAYS,
+  draftKeyHash,
   earlyAccessSettings,
+  finishDraft,
+  hasDraft,
   hashAddress,
+  newDraftKey,
   passedBotCheck,
+  saveDraftAnswers,
   saveSignup,
   saveToTestStore,
+  startDraft,
+  testDraftStore,
   type Db,
 } from '../src/features/early-access/server';
 
@@ -294,5 +302,138 @@ describe('Early access: on the server', () => {
     expect(saveToTestStore({ ...input, email: `r7.${at}@example.com` }, address, at + 3_600_001)).toBe(
       'joined',
     );
+  });
+});
+
+describe('Early access saved as you go (D-154)', () => {
+  const start = {
+    kind: 'business' as const,
+    email: 'hina@example.com',
+    consent: true as const,
+    utmSource: 'instagram',
+  };
+  const row = (sqlite: ReturnType<typeof d1>['sqlite'], key: string) =>
+    sqlite
+      .prepare(
+        'SELECT email, kind, answers, step, utm_source, contacted_at FROM waitlist_drafts WHERE key_hash = ?',
+      )
+      .get(draftKeyHash(key)) as Record<string, unknown> | undefined;
+
+  it('keeps the email and the yes, then each answer as it’s given, under a key only the visitor holds', async () => {
+    const { db, sqlite } = d1();
+    const key = newDraftKey();
+    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await startDraft(db, start, key, null, null)).toBe('started');
+    expect(row(sqlite, key)).toMatchObject({
+      email: 'hina@example.com',
+      kind: 'business',
+      answers: '{}',
+      step: 'contact',
+    });
+    // The key itself is nowhere in the table, only its hash.
+    expect(JSON.stringify(sqlite.prepare('SELECT * FROM waitlist_drafts').all())).not.toContain(key);
+
+    expect(await saveDraftAnswers(db, key, { whatsapp: '+923001234567', step: 'whatsapp' })).toBe(true);
+    expect(await saveDraftAnswers(db, key, { businessName: 'Happy Tails', step: 'business' })).toBe(true);
+    const saved = row(sqlite, key)!;
+    expect(JSON.parse(saved.answers as string)).toEqual({
+      whatsapp: '+923001234567',
+      businessName: 'Happy Tails',
+    });
+    expect(saved.step).toBe('business');
+    expect(await hasDraft(db, key)).toBe(true);
+
+    // Another key, or a made-up one, reaches nothing.
+    expect(await saveDraftAnswers(db, newDraftKey(), { businessName: 'Someone Else' })).toBe(false);
+    expect(await hasDraft(db, newDraftKey())).toBe(false);
+
+    // Joined: the draft goes.
+    await finishDraft(db, key, 'hina@example.com', 'business');
+    expect(row(sqlite, key)).toBeUndefined();
+    expect(await saveDraftAnswers(db, key, { city: 'Lahore' })).toBe(false);
+  });
+
+  it('joining without the cookie still clears that email’s unfinished answers, and only those', async () => {
+    const { db, sqlite } = d1();
+    const lost = newDraftKey();
+    const other = newDraftKey();
+    const asCustomer = newDraftKey();
+    await startDraft(db, start, lost, null, null);
+    await startDraft(db, { ...start, email: 'someone.else@example.com' }, other, null, null);
+    await startDraft(db, { ...start, kind: 'customer' }, asCustomer, null, null);
+    await finishDraft(db, null, 'hina@example.com', 'business');
+    expect(row(sqlite, lost)).toBeUndefined();
+    expect(row(sqlite, other)).toBeDefined();
+    expect(row(sqlite, asCustomer)).toBeDefined();
+  });
+
+  it('starting again replaces the visitor’s draft; five starts an hour from one address', async () => {
+    const { db, sqlite } = d1();
+    const first = newDraftKey();
+    await startDraft(db, start, first, null, 'a'.repeat(64));
+    const second = newDraftKey();
+    await startDraft(db, { ...start, email: 'other@example.com' }, second, first, 'a'.repeat(64));
+    expect(row(sqlite, first)).toBeUndefined();
+    expect(row(sqlite, second)).toMatchObject({ email: 'other@example.com' });
+    // The replaced draft no longer counts: one browser holds one draft, however often it starts.
+    for (let i = 0; i < 4; i++)
+      expect(await startDraft(db, start, newDraftKey(), null, 'a'.repeat(64))).toBe('started');
+    expect(await startDraft(db, start, newDraftKey(), null, 'a'.repeat(64))).toBe('slow_down');
+    expect(await startDraft(db, start, newDraftKey(), null, 'b'.repeat(64))).toBe('started');
+  });
+
+  it('deletes unfinished drafts 30 days after their last answer', async () => {
+    const { db, sqlite } = d1();
+    const old = newDraftKey();
+    const now = new Date('2026-12-20T12:00:00Z');
+    await startDraft(db, start, old, null, null, new Date(now.getTime() - (DRAFT_DAYS + 1) * 86_400_000));
+    const recent = newDraftKey();
+    await startDraft(db, start, recent, null, null, new Date(now.getTime() - (DRAFT_DAYS - 1) * 86_400_000));
+    await startDraft(db, start, newDraftKey(), null, null, now);
+    expect(row(sqlite, old)).toBeUndefined();
+    expect(row(sqlite, recent)).toBeDefined();
+  });
+
+  it('the table refuses what the website would, even if a check there ever slipped', () => {
+    const { sqlite } = d1();
+    const insert = (over: Record<string, unknown>) => {
+      const r = {
+        key_hash: 'c'.repeat(64),
+        email: 'a@example.com',
+        kind: 'customer',
+        answers: '{}',
+        step: null,
+        at: '2026-12-20T00:00:00.000Z',
+        ...over,
+      };
+      sqlite
+        .prepare(
+          'INSERT INTO waitlist_drafts (key_hash, email, kind, answers, step, consent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(r.key_hash, r.email, r.kind, r.answers, r.step as string | null, r.at, r.at, r.at);
+    };
+    expect(() => insert({})).not.toThrow();
+    expect(() => insert({ key_hash: 'the key itself' })).toThrow();
+    expect(() => insert({ key_hash: 'd'.repeat(64), email: 'Upper@Example.com' })).toThrow();
+    expect(() => insert({ key_hash: 'd'.repeat(64), answers: '[1,2]' })).toThrow();
+    expect(() => insert({ key_hash: 'd'.repeat(64), answers: '{"a":"' + 'x'.repeat(2100) + '"}' })).toThrow();
+    expect(() => insert({ key_hash: 'd'.repeat(64), step: 'drop table' })).toThrow();
+    expect(() => insert({ key_hash: 'c'.repeat(64) })).toThrow(); // one draft per key
+  });
+
+  it('the tests’ store follows the same rules', () => {
+    const key = newDraftKey();
+    const who = { email: 'store@example.com', kind: 'customer' as const };
+    expect(testDraftStore.start(key, who, null, null)).toBe('started');
+    expect(testDraftStore.save(key, { city: 'Lahore' })).toBe(true);
+    expect(testDraftStore.has(key)).toBe(true);
+    testDraftStore.finish(key, who.email, who.kind);
+    expect(testDraftStore.has(key)).toBe(false);
+    expect(testDraftStore.save(key, { city: 'Lahore' })).toBe(false);
+    // Joined without the cookie: the same email's unfinished one goes too.
+    const lost = newDraftKey();
+    testDraftStore.start(lost, who, null, null);
+    testDraftStore.finish(null, who.email, who.kind);
+    expect(testDraftStore.has(lost)).toBe(false);
   });
 });

@@ -1,11 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { EarlyAccessInput, EarlyAccessRequest, fieldProblems } from '@/features/early-access/schema';
+import { clearDraftCookie, draftKeyFrom } from '@/features/early-access/draft-cookie';
 import {
   earlyAccessSettings,
+  finishDraft,
+  hasDraft,
   hashAddress,
   passedBotCheck,
   saveSignup,
   saveToTestStore,
+  testDraftStore,
   waitlistDb,
 } from '@/features/early-access/server';
 import { checkSameOrigin } from '@/lib/api/bff-rules';
@@ -19,8 +23,9 @@ const MAX_BYTES = 8 * 1024;
 /**
  * Joining the early-access list (D-134). Only this site's own page may send it (our header, and
  * the browser's word that it came from here); the details are checked against BUKU's text rules;
- * a bot check comes before anything is kept. Whether an email was already on the list is never
- * said, so nobody can use the form to find out who signed up.
+ * a bot check comes before anything is kept (or, for someone whose answers were saved as they went,
+ * D-154, when they started). Whether an email was already on the list is never said, so nobody can
+ * use the form to find out who signed up. Joined, their saved answers go: the list has them now.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const requestId = requestIdFrom(request.headers.get(REQUEST_ID_HEADER));
@@ -68,18 +73,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     process.env.WEB_CLIENT_IP_HEADER || (process.env.VERCEL ? 'x-real-ip' : undefined),
   );
 
+  const draftKey = draftKeyFrom(request);
   let outcome;
   if (settings === 'test') {
     outcome = saveToTestStore(details.data, ip ? hashAddress(ip, 'test') : null);
+    if (outcome !== 'slow_down') testDraftStore.finish(draftKey, details.data.email, details.data.kind);
   } else {
-    if (!(await passedBotCheck(settings.turnstileSecret, envelope.data.turnstileToken, ip)))
+    const db = await waitlistDb();
+    // A draft started here passed the bot check when it began; without one, the check comes now.
+    const started = Boolean(db && draftKey && (await hasDraft(db, draftKey).catch(() => false)));
+    if (!started && !(await passedBotCheck(settings.turnstileSecret, envelope.data.turnstileToken, ip)))
       return errorResponse(
         requestId,
         403,
         'BOT_CHECK_FAILED',
         'Please complete the check below and try again.',
       );
-    const db = await waitlistDb();
     if (!db)
       return errorResponse(
         requestId,
@@ -89,6 +98,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     try {
       outcome = await saveSignup(db, details.data, ip ? hashAddress(ip, settings.hashSecret) : null);
+      if (outcome !== 'slow_down') await finishDraft(db, draftKey, details.data.email, details.data.kind);
     } catch (err) {
       // eslint-disable-next-line no-console -- the Worker's own log (Cloudflare keeps it): what failed and the request, never the person's details.
       console.error(
@@ -111,8 +121,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       'A few signups have come from here already. Please try again later.',
     );
   // Joined or already there: the same answer either way.
-  return NextResponse.json(
+  const response = NextResponse.json(
     { success: true, data: { onTheList: true } },
     { status: 200, headers: { [REQUEST_ID_HEADER]: requestId, 'cache-control': 'no-store' } },
   );
+  if (draftKey) clearDraftCookie(response, request);
+  return response;
 }

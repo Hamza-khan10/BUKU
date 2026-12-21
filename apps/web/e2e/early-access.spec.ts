@@ -4,22 +4,33 @@ import { expect, test, visitorAddress } from './fixtures';
 import { expectAccessible, useTheme, watchForProblems } from './helpers';
 
 /**
- * Early access (D-134): the list people and businesses join before BUKU opens. These run against
- * the in-memory store (EARLY_ACCESS_TEST_STORE, never on the live site) with no bot check; the
- * real store (D1) and the bot check have their own tests (test/early-access.test.ts).
+ * Early access (D-134, D-154): the list people and businesses join before BUKU opens, filled in
+ * like an app, one screen at a time, and saved as it goes from the email on. These run against the
+ * in-memory store (EARLY_ACCESS_TEST_STORE, never on the live site) with no bot check; the real
+ * store (D1) and the bot check have their own tests (test/early-access.test.ts).
  */
 
 const email = (who: string) => `${who}.${randomBytes(4).toString('hex')}@example.com`;
 
-/** The step flow's own buttons and progress. */
+/** The app's own buttons and progress. */
 const go = (page: Page) => page.getByRole('button', { name: 'Continue' }).click();
 const progress = (page: Page) => page.getByRole('progressbar', { name: 'Your progress' });
+const app = (page: Page) => page.getByRole('form', { name: 'Join the early-access list' });
 /** One-tap answers are radios inside their labels: a tap (on the label) chooses and moves on. */
 const tap = (page: Page, answer: string) => page.getByText(answer, { exact: true }).click();
+
+/** The email screen: an address and the yes, then on (saving starts here). */
+async function giveEmail(page: Page, address = email('visitor')) {
+  await page.getByLabel('Email', { exact: true }).fill(address);
+  await page.getByRole('checkbox').check();
+  await go(page);
+}
 
 /** From the start to the plan question, as a business with only what's needed. */
 async function toPlan(page: Page) {
   await go(page);
+  await giveEmail(page);
+  await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByLabel('What’s your business called?').fill('Happy Tails');
   await go(page);
   await tap(page, 'Barbershop');
@@ -29,10 +40,15 @@ async function toPlan(page: Page) {
 }
 
 test.describe('Early access', () => {
-  test('a business joins one question at a time: its details, its yes, and a clear “you’re on the list”', async ({
+  test('a business joins screen by screen, each answer saved as it’s given, to a clear “you’re on the list”', async ({
     page,
   }) => {
     const problems = await watchForProblems(page);
+    const saves: string[] = [];
+    page.on('response', (r) => {
+      if (r.url().endsWith('/api/early-access/draft'))
+        saves.push(`${r.request().method()} ${String(r.status())}`);
+    });
     const address = email('owner');
     await page.goto('/early-access?source=e2e');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Be first when BUKU opens.');
@@ -41,6 +57,13 @@ test.describe('Early access', () => {
     await expect(page.getByRole('radio', { name: /I run a business/ })).toBeChecked();
     await page.getByText('I run a business').click();
 
+    // The email and its yes come first; nothing is kept before them.
+    await expect(page.getByRole('heading', { name: 'Where should we send your invite?' })).toBeVisible();
+    expect(saves).toEqual([]);
+    await giveEmail(page, address.toUpperCase());
+    await expect(app(page).getByText('Saved', { exact: true })).toBeVisible();
+    await page.getByLabel('Want help on WhatsApp?').fill('+92 300 123-4567');
+    await go(page);
     const businessName = page.getByLabel('What’s your business called?');
     await businessName.fill('Happy Tails Clinic');
     await go(page);
@@ -52,26 +75,107 @@ test.describe('Early access', () => {
     await expect(businessName).toHaveValue('Happy Tails Clinic');
     await go(page);
     await go(page); // the kind stays chosen
-    await expect(progress(page)).toHaveAttribute('aria-valuetext', 'Step 4 of 9');
+    await expect(progress(page)).toHaveAttribute('aria-valuetext', 'Step 6 of 9');
     await tap(page, '2 to 5');
     await tap(page, 'Network');
     await page.getByLabel('City').fill('Lahore');
     await go(page);
     await page.getByLabel('Who should we ask for?').fill('Hina Qureshi');
-    await go(page);
-    await page.getByLabel('Email', { exact: true }).fill(address.toUpperCase());
-    await page.getByLabel('WhatsApp number').fill('+92 300 123-4567');
-    await go(page);
-
     await expect(progress(page)).toHaveAttribute('aria-valuetext', 'Step 9 of 9');
-    await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Join the early-access list' }).click();
-    const done = page.getByRole('status').filter({ hasText: 'You’re on the list' });
-    await expect(done.getByRole('heading', { name: 'You’re on the list' })).toBeVisible();
+
+    const done = page.getByRole('heading', { name: 'You’re on the list' });
+    await expect(done).toBeVisible();
+    await expect(done).toBeFocused();
     // The email as it's kept (lowercase), and the city the business named.
-    await expect(done).toContainText(`We’ll email ${address} when BUKU opens in Lahore.`);
-    await expect(done).toContainText('help you set up');
+    await expect(app(page)).toContainText(`We’ll email ${address} when BUKU opens in Lahore.`);
+    await expect(app(page)).toContainText('help you set up');
+    // Started once, then each answered screen saved (none refused along the way).
+    expect(saves[0]).toBe('POST 200');
+    expect(saves.filter((s) => s === 'PATCH 200').length).toBeGreaterThanOrEqual(6);
+    expect(saves.filter((s) => !s.endsWith(' 200'))).toEqual([]);
     expect(problems).toEqual([]);
+  });
+
+  test('keeps answers only after an email and a yes, only for that visitor, and only well-formed ones', async ({
+    playwright,
+    baseURL,
+  }) => {
+    const here = await playwright.request.newContext({
+      baseURL,
+      extraHTTPHeaders: { 'x-real-ip': visitorAddress(), origin: baseURL!, 'x-buku-csrf': '1' },
+    });
+    const start = (data: unknown) => here.post('/api/early-access/draft', { data });
+    const add = (data: unknown) => here.patch('/api/early-access/draft', { data });
+    const address = email('draft');
+
+    // Nothing to add to before it starts, and no start without the yes.
+    expect((await add({ city: 'Lahore' })).status()).toBe(404);
+    expect((await start({ kind: 'business', email: address })).status()).toBe(400);
+    const started = await start({ kind: 'business', email: address, consent: true, utmSource: 'instagram' });
+    expect(started.status()).toBe(200);
+    // The key to it lives in a cookie scripts can't read, kept to this site.
+    expect(started.headers()['set-cookie']).toMatch(/buku_ea=[A-Za-z0-9_-]{43};.*HttpOnly.*SameSite=strict/i);
+
+    expect((await add({ businessName: 'Happy Tails', step: 'business' })).status()).toBe(200);
+    // Only what the form asks, each by the finished form's rules; the email is set only at the start.
+    expect((await add({ email: 'someone.else@example.com' })).status()).toBe(400);
+    expect((await add({ branches: '6-20' })).status()).toBe(400);
+    expect((await add({ businessName: 'Tails 😀' })).status()).toBe(400);
+    // Another site can't add to it, even with the visitor's cookie.
+    expect(
+      (
+        await here.patch('/api/early-access/draft', { headers: { origin: 'https://evil.example' }, data: {} })
+      ).status(),
+    ).toBe(403);
+
+    // Joining finishes it: the draft is gone, and so is its cookie.
+    const joined = await here.post('/api/early-access', {
+      data: {
+        details: {
+          kind: 'business',
+          email: address,
+          name: 'Hina Qureshi',
+          businessName: 'Happy Tails',
+          businessType: 'Barbershop',
+          branches: '1',
+          planInterest: 'not_sure',
+          city: 'Lahore',
+          country: 'PK',
+          consent: true,
+        },
+      },
+    });
+    expect(joined.status()).toBe(200);
+    expect(joined.headers()['set-cookie']).toMatch(/buku_ea=;/);
+    expect((await add({ city: 'Lahore' })).status()).toBe(404);
+    await here.dispose();
+  });
+
+  test('changing who’s joining after the email starts the saved answers again, as the new kind', async ({
+    page,
+  }) => {
+    const starts: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/early-access/draft') && r.method() === 'POST')
+        starts.push((JSON.parse(r.postData() ?? '{}') as { kind: string }).kind);
+    });
+    await page.goto('/early-access');
+    await go(page);
+    await giveEmail(page);
+    await expect(page.getByLabel('Want help on WhatsApp?')).toBeVisible();
+    // Back to the email: the same answer doesn't start again.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await go(page);
+    await expect(page.getByLabel('Want help on WhatsApp?')).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByText('I book appointments').click();
+    // The email and the yes are still there.
+    await expect(page.getByLabel('Email', { exact: true })).not.toHaveValue('');
+    await go(page);
+    await expect(page.getByRole('heading', { name: 'Where are you?' })).toBeVisible();
+    expect(starts).toEqual(['business', 'customer']);
   });
 
   test('the plan chosen on the pricing page comes along, and nothing else does', async ({ page }) => {
@@ -83,20 +187,21 @@ test.describe('Early access', () => {
     await expect(page.getByRole('radio', { name: /^Not sure yet/ })).toBeChecked();
   });
 
-  test('someone who books answers only a city, an email and their yes', async ({ page }) => {
+  test('someone who books answers only an email, their yes and a city; a name only if they like', async ({
+    page,
+  }) => {
     await page.goto('/early-access?as=customer');
     await expect(page.getByRole('radio', { name: /I book appointments/ })).toBeChecked();
     await expect(progress(page)).toHaveAttribute('aria-valuetext', 'Step 1 of 4');
     await page.getByText('I book appointments').click();
+    await giveEmail(page, email('booker'));
+    await expect(page.getByLabel('Want help on WhatsApp?')).toHaveCount(0);
     await page.getByLabel('City').fill('Karachi');
     await go(page);
-    await page.getByLabel('Email', { exact: true }).fill(email('booker'));
-    await expect(page.getByLabel('WhatsApp number')).toHaveCount(0);
-    await expect(page.getByLabel('What’s your business called?')).toHaveCount(0);
-    await go(page);
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Join the early-access list' }).click();
+    await expect(page.getByLabel('What should we call you?')).toBeVisible();
+    await page.getByRole('button', { name: 'Skip for now' }).click();
     await expect(page.getByRole('heading', { name: 'You’re on the list' })).toBeVisible();
+    await expect(app(page)).toContainText('when BUKU opens in Karachi.');
   });
 
   test('starts in the visitor’s own country, as the host tells it, and in Pakistan otherwise', async ({
@@ -105,22 +210,44 @@ test.describe('Early access', () => {
     await page.setExtraHTTPHeaders({ 'cf-ipcountry': 'GB' });
     await page.goto('/early-access?as=customer');
     await page.getByText('I book appointments').click();
+    await giveEmail(page);
     await expect(page.getByLabel('Country')).toHaveValue('GB');
     await page.setExtraHTTPHeaders({ 'cf-ipcountry': 'T1' }); // Tor: no country
     await page.goto('/early-access?as=customer');
     await page.getByText('I book appointments').click();
+    await giveEmail(page);
     await expect(page.getByLabel('Country')).toHaveValue('PK');
   });
 
-  test('each step says what’s wrong in plain words, next to the field, before anything is sent', async ({
+  test('each screen says what’s wrong in plain words, next to the field, and nothing wrong is saved', async ({
     page,
   }) => {
     const sent: string[] = [];
     page.on('request', (r) => {
-      if (r.url().endsWith('/api/early-access')) sent.push(r.method());
+      if (r.url().includes('/api/early-access')) sent.push(`${r.method()} ${r.postData() ?? ''}`);
     });
     await page.goto('/early-access');
     await go(page);
+    // No email, no yes: both say so, and nothing is sent.
+    await go(page);
+    const emailField = page.getByLabel('Email', { exact: true });
+    await expect(emailField).toHaveAttribute('aria-invalid', 'true');
+    await expect(emailField).toBeFocused();
+    await expect(page.getByText('Tick this so we can email you when BUKU opens.')).toBeVisible();
+    await emailField.fill('not an email');
+    await page.getByRole('checkbox').check();
+    await go(page);
+    await expect(emailField).toHaveAttribute('aria-invalid', 'true');
+    expect(sent).toEqual([]);
+    await emailField.fill(email('fix'));
+    await go(page);
+
+    const whatsapp = page.getByLabel('Want help on WhatsApp?');
+    await whatsapp.fill('0300-1234567');
+    await go(page);
+    await expect(whatsapp).toHaveAttribute('aria-invalid', 'true');
+    await whatsapp.fill('');
+    await go(page); // optional: empty is fine
     const businessName = page.getByLabel('What’s your business called?');
     await businessName.fill('X');
     await go(page);
@@ -142,23 +269,16 @@ test.describe('Early access', () => {
     await go(page);
     const name = page.getByLabel('Who should we ask for?');
     await name.fill('Hina 😀');
-    await go(page);
-    await expect(name).toHaveAttribute('aria-invalid', 'true');
-    await name.fill('Hina Qureshi');
-    await go(page);
-    await page.getByLabel('Email', { exact: true }).fill('not an email');
-    await page.getByLabel('WhatsApp number').fill('0300-1234567');
-    await go(page);
-    await expect(page.getByLabel('Email', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByLabel('WhatsApp number')).toHaveAttribute('aria-invalid', 'true');
-    // The first one to fix gets the focus.
-    await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
-    await page.getByLabel('Email', { exact: true }).fill(email('fix'));
-    await page.getByLabel('WhatsApp number').fill('');
-    await go(page);
     await page.getByRole('button', { name: 'Join the early-access list' }).click();
-    await expect(page.getByText('Tick this')).toBeVisible();
-    expect(sent).toEqual([]);
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+
+    // What was saved: the start and the answers that passed, never the ones that didn't.
+    const saved = sent.join('\n');
+    expect(saved).toContain('Happy Tails');
+    expect(saved).not.toContain('0300-1234567');
+    expect(saved).not.toContain('"businessName":"X"');
+    expect(saved).not.toContain('😀');
+    expect(sent.some((s) => s.startsWith('POST {"details"'))).toBe(false);
   });
 
   test('the same email twice gets the same answer (nobody can learn who joined)', async ({
@@ -251,7 +371,31 @@ test.describe('Early access', () => {
     expect(await loaded()).toBe('/early-access');
   });
 
-  test('passes WCAG 2.2 AA, light and dark, on the first question, the one-tap answers and the fields', async ({
+  test('on a computer the app is in a phone, and says it works; on a phone it is the screen', async ({
+    page,
+    isMobile,
+  }) => {
+    await page.goto('/early-access');
+    const hint = page.getByText('Try it here: this phone works.');
+    const clock = page.getByText('9:41', { exact: true });
+    if (isMobile) {
+      await expect(hint).toBeHidden();
+      await expect(clock).toBeHidden();
+      // The button stays in reach at the bottom of the screen.
+      const button = await page.getByRole('button', { name: 'Continue' }).boundingBox();
+      expect(button!.y + button!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+      return;
+    }
+    await expect(hint).toBeVisible();
+    await expect(clock).toBeVisible();
+    // The whole phone is in view, and the hint goes once it's been used.
+    const phone = await app(page).boundingBox();
+    expect(phone!.y + phone!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    await page.getByText('I run a business').click();
+    await expect(hint).toHaveCSS('opacity', '0');
+  });
+
+  test('passes WCAG 2.2 AA, light and dark, on the first question, the email, the one-tap answers and the end', async ({
     page,
     context,
     baseURL,
@@ -259,15 +403,26 @@ test.describe('Early access', () => {
     await page.goto('/early-access');
     await expectAccessible(page);
     await page.getByText('I run a business').click();
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+    await page.waitForTimeout(500); // the screen has settled
+    await expectAccessible(page);
+    await giveEmail(page);
+    await page.getByRole('button', { name: 'Skip for now' }).click();
     await page.getByLabel('What’s your business called?').fill('Happy Tails');
     await go(page);
     await expect(page.getByText('What kind of business is it?')).toBeVisible();
-    await page.waitForTimeout(500); // the step has settled
+    await page.waitForTimeout(500);
     await expectAccessible(page);
     await useTheme(context, 'dark', baseURL!);
     await page.goto('/early-access?as=customer');
     await page.getByText('I book appointments').click();
-    await expect(page.getByLabel('City')).toBeVisible();
+    await giveEmail(page);
+    await page.getByLabel('City').fill('Lahore');
+    await page.waitForTimeout(500);
+    await expectAccessible(page);
+    await go(page);
+    await page.getByRole('button', { name: 'Skip for now' }).click();
+    await expect(page.getByRole('heading', { name: 'You’re on the list' })).toBeVisible();
     await page.waitForTimeout(500);
     await expectAccessible(page);
   });

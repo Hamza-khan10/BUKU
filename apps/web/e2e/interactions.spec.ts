@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /**
@@ -5,6 +6,15 @@ import { expect, test } from './fixtures';
  * page as they type it, the header that floats once the page moves, the theme that spreads from
  * its switch, and the search hint that types itself.
  */
+
+/** Early access starts with who's joining and an email (D-154): past those to the business's own questions. */
+async function pastTheEmail(page: Page) {
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Email', { exact: true }).fill(`linked.${String(Date.now())}@example.com`);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+}
 
 test.describe('Interactions', () => {
   test('the board gives the visitor a number and calls them in, with the way in at their turn', async ({
@@ -33,7 +43,7 @@ test.describe('Interactions', () => {
     await expect(section.getByText('onbuku.com/b/shifa-family-clinic')).toBeVisible();
 
     await page.goto('/early-access?as=business&name=Shifa%20Family%20Clinic&type=Clinic');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await pastTheEmail(page);
     await expect(page.getByLabel('What’s your business called?')).toHaveValue('Shifa Family Clinic');
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('radio', { name: 'Clinic', exact: true })).toBeChecked();
@@ -50,7 +60,7 @@ test.describe('Interactions', () => {
     if (href?.startsWith('/early-access')) {
       await page.goto(href);
       const go = () => page.getByRole('button', { name: 'Continue' }).click();
-      await go();
+      await pastTheEmail(page);
       await page.getByLabel('What’s your business called?').fill('Shifa Clinics');
       await go();
       await page.getByText('Clinic', { exact: true }).click();
@@ -64,7 +74,7 @@ test.describe('Interactions', () => {
     await page.goto(
       '/early-access?as=business&name=%3Cscript%3Ealert(1)%3C%2Fscript%3E%F0%9F%98%80%E2%80%8B&type=Hacker',
     );
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await pastTheEmail(page);
     await expect(page.getByLabel('What’s your business called?')).toHaveValue('');
     await page.getByLabel('What’s your business called?').fill('Safe Name');
     await page.getByRole('button', { name: 'Continue' }).click();

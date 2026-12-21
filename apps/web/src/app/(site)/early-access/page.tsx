@@ -87,7 +87,7 @@ export default async function EarlyAccessPage({ searchParams }: PageProps<'/earl
   );
 
   return (
-    <Container className="py-8 sm:py-16 lg:py-20">
+    <Container className="py-8 sm:py-16 md:py-10 lg:py-12">
       {settings ? (
         <EarlyAccessForm
           siteKey={settings === 'test' ? null : settings.turnstileSiteKey}

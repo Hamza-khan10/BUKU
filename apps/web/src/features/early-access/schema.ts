@@ -68,6 +68,16 @@ const common = {
   utmCampaign: zTag,
 };
 
+/** A business's own answers (the same rules wherever they're checked). */
+const businessAnswers = {
+  name: zText({ kind: 'personName', min: 2, max: 120 }),
+  businessName: zText({ kind: 'title', min: 2, max: 160 }),
+  businessType: zText({ kind: 'title', min: 2, max: 80 }),
+  branches: z.enum(BRANCHES),
+  whatsapp: zWhatsApp.optional(),
+  planInterest: z.enum(PLAN_INTEREST),
+};
+
 export const EarlyAccessInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('customer'),
@@ -77,15 +87,49 @@ export const EarlyAccessInput = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('business'),
     ...common,
-    name: zText({ kind: 'personName', min: 2, max: 120 }),
-    businessName: zText({ kind: 'title', min: 2, max: 160 }),
-    businessType: zText({ kind: 'title', min: 2, max: 80 }),
-    branches: z.enum(BRANCHES),
-    whatsapp: zWhatsApp.optional(),
-    planInterest: z.enum(PLAN_INTEREST),
+    ...businessAnswers,
   }),
 ]);
 export type EarlyAccessInput = z.infer<typeof EarlyAccessInput>;
+
+/**
+ * Saved as you go (D-154). The start: who's joining, their email and their yes (to be emailed about
+ * early access, and to have their answers kept as they go), with the bot check's token.
+ */
+export const DraftStart = z.strictObject({
+  kind: z.enum(KINDS),
+  email: zEmail,
+  consent: common.consent,
+  source: zTag,
+  utmSource: zTag,
+  utmMedium: zTag,
+  utmCampaign: zTag,
+  turnstileToken: z.string().max(2048).optional(),
+});
+export type DraftStart = z.infer<typeof DraftStart>;
+
+/** The questions a draft can hold answers to (the step names; steps.ts orders them). */
+export const DRAFT_STEPS = ['whatsapp', 'business', 'kind', 'branches', 'plan', 'where', 'name'] as const;
+
+/**
+ * Answers saved after the start, any of them, each checked as the finished form checks it, and the
+ * question just answered. (A customer's name is optional and may be short; whether everything a
+ * business needs is there is checked when it joins.)
+ */
+export const DraftAnswers = z
+  .strictObject({
+    name: zText({ kind: 'personName', min: 1, max: 120 }),
+    businessName: businessAnswers.businessName,
+    businessType: businessAnswers.businessType,
+    branches: businessAnswers.branches,
+    whatsapp: zWhatsApp,
+    planInterest: businessAnswers.planInterest,
+    city: common.city,
+    country: common.country,
+    step: z.enum(DRAFT_STEPS),
+  })
+  .partial();
+export type DraftAnswers = z.infer<typeof DraftAnswers>;
 
 /** The request the form sends: the details, and the bot check's token. */
 export const EarlyAccessRequest = z.strictObject({
