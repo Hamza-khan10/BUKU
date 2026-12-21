@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DraftAnswers, DraftStart } from '../src/features/early-access/schema';
+import { DraftAnswers, DraftStart } from '../src/features/early-access/draft-schema';
 import { answersOf, detailsOf, stepOf, stepProblems, stepsFor } from '../src/features/early-access/steps';
 
 /**

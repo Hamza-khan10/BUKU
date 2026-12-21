@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { clearDraftCookie, draftKeyFrom, setDraftCookie } from '@/features/early-access/draft-cookie';
-import { DraftAnswers, DraftStart, fieldProblems } from '@/features/early-access/schema';
+import { DraftAnswers, DraftStart } from '@/features/early-access/draft-schema';
+import { fieldProblems } from '@/features/early-access/schema';
 import {
   earlyAccessSettings,
   hashAddress,

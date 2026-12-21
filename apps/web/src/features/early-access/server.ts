@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import type { DraftAnswers, DraftStart, EarlyAccessInput, Kind } from './schema';
+import type { DraftAnswers, DraftStart } from './draft-schema';
+import type { EarlyAccessInput, Kind } from './schema';
 
 /**
  * Early access on the server (D-134). Signups are kept in Cloudflare D1 (D-135), which only this

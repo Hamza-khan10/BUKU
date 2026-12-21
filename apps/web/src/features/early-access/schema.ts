@@ -35,7 +35,7 @@ export const PLAN_LABEL: Record<(typeof PLAN_INTEREST)[number], string> = {
 };
 
 /** The same as the API's: compared in lowercase, at most 254 characters. */
-const zEmail = z
+export const zEmail = z
   .string()
   .trim()
   .max(254)
@@ -43,20 +43,20 @@ const zEmail = z
   .pipe(z.email({ message: 'Enter a real email address.' }));
 
 /** E.164, as the API stores phone numbers: "+" then 7 to 15 digits. Spaces and dashes are dropped. */
-const zWhatsApp = z
+export const zWhatsApp = z
   .string()
   .transform((v) => v.replace(/[\s()-]/g, ''))
   .pipe(z.string().regex(/^\+[1-9]\d{6,14}$/, 'With the country code, like +92 300 1234567.'));
 
 /** Where the visit came from (the link's tags), kept short and plain. */
-const zTag = z
+export const zTag = z
   .string()
   .trim()
   .max(80)
   .regex(/^[A-Za-z0-9._~+-]*$/, 'Not a tag.')
   .optional();
 
-const common = {
+export const common = {
   email: zEmail,
   city: zText({ kind: 'title', min: 2, max: 80 }),
   country: zCountryCode,
@@ -69,7 +69,7 @@ const common = {
 };
 
 /** A business's own answers (the same rules wherever they're checked). */
-const businessAnswers = {
+export const businessAnswers = {
   name: zText({ kind: 'personName', min: 2, max: 120 }),
   businessName: zText({ kind: 'title', min: 2, max: 160 }),
   businessType: zText({ kind: 'title', min: 2, max: 80 }),
@@ -91,45 +91,6 @@ export const EarlyAccessInput = z.discriminatedUnion('kind', [
   }),
 ]);
 export type EarlyAccessInput = z.infer<typeof EarlyAccessInput>;
-
-/**
- * Saved as you go (D-154). The start: who's joining, their email and their yes (to be emailed about
- * early access, and to have their answers kept as they go), with the bot check's token.
- */
-export const DraftStart = z.strictObject({
-  kind: z.enum(KINDS),
-  email: zEmail,
-  consent: common.consent,
-  source: zTag,
-  utmSource: zTag,
-  utmMedium: zTag,
-  utmCampaign: zTag,
-  turnstileToken: z.string().max(2048).optional(),
-});
-export type DraftStart = z.infer<typeof DraftStart>;
-
-/** The questions a draft can hold answers to (the step names; steps.ts orders them). */
-export const DRAFT_STEPS = ['whatsapp', 'business', 'kind', 'branches', 'plan', 'where', 'name'] as const;
-
-/**
- * Answers saved after the start, any of them, each checked as the finished form checks it, and the
- * question just answered. (A customer's name is optional and may be short; whether everything a
- * business needs is there is checked when it joins.)
- */
-export const DraftAnswers = z
-  .strictObject({
-    name: zText({ kind: 'personName', min: 1, max: 120 }),
-    businessName: businessAnswers.businessName,
-    businessType: businessAnswers.businessType,
-    branches: businessAnswers.branches,
-    whatsapp: zWhatsApp,
-    planInterest: businessAnswers.planInterest,
-    city: common.city,
-    country: common.country,
-    step: z.enum(DRAFT_STEPS),
-  })
-  .partial();
-export type DraftAnswers = z.infer<typeof DraftAnswers>;
 
 /** The request the form sends: the details, and the bot check's token. */
 export const EarlyAccessRequest = z.strictObject({

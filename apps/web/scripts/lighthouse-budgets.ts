@@ -27,7 +27,9 @@ const PAGES: { path: string; jsKiB: number }[] = [
   { path: '/categories', jsKiB: 335 },
   // Category pages carry their questions (an accordion) and guide.
   { path: '/c/barbershop', jsKiB: 365 },
-  { path: '/early-access', jsKiB: 335 },
+  // Early access is a small app (D-153, D-154): one question at a time, saved as it goes (336 KiB on
+  // 2026-12-22, its last screen already loaded only when it's reached).
+  { path: '/early-access', jsKiB: 345 },
   { path: '/for-business', jsKiB: 325 },
   { path: '/contact', jsKiB: 315 },
 ];

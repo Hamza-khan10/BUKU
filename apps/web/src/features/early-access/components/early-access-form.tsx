@@ -5,6 +5,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
 import Script from 'next/script';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -19,13 +21,17 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
 import type { Option } from '@/features/manage/setup';
-import { PlacePreview } from '@/features/marketing/components/place-preview';
 import { ENTERPRISE, LAUNCH_PLANS, type PlanId } from '@/features/pricing/launch-plans';
 import { cn } from '@/lib/cn';
 import { KINDS_OF_BUSINESS } from '../kinds';
 import { BRANCHES, EarlyAccessInput, fieldProblems, PLAN_INTEREST, type Kind } from '../schema';
 import { answersOf, detailsOf, stepOf, stepProblems, stepsFor, type Tags, type Values } from '../steps';
 import { PhoneFrame } from './phone-frame';
+import { HINT, QUESTION } from './screen-type';
+
+/** The last screen, fetched when the last question is reached (joined.tsx). React's own `lazy`:
+ * next/dynamic would bring its loader along, which weighs more than the screen saves. */
+const Joined = lazy(() => import('./joined'));
 
 export type { Tags } from '../steps';
 
@@ -73,8 +79,6 @@ const WHO = [
 const OTHER = 'other';
 
 /** The question is the screen's large title, and the label of its field where there's one field. */
-const QUESTION = 'text-[1.6rem] leading-[1.12] font-semibold tracking-[-0.03em] text-ink text-balance';
-const HINT = 'text-[0.95rem] leading-relaxed text-ink-2';
 const CHIP = cn(
   'flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-full border px-4 text-center text-[0.95rem] font-medium select-none',
   'transition-[border-color,background-color,color,transform] duration-150 ease-(--ease-out) active:scale-[0.96]',
@@ -219,11 +223,10 @@ export function EarlyAccessForm({
     return () => cancelAnimationFrame(frame);
   }, [index, step.id, reduce]);
 
-  // Joined: the focus goes to the news (the button that had it is gone).
+  // The last question: the last screen starts loading, so it's there the moment they join.
   useEffect(() => {
-    if (done)
-      stage.current?.querySelector<HTMLElement>('[data-step="done"] h2')?.focus({ preventScroll: true });
-  }, [done]);
+    if (last) void import('./joined');
+  }, [last]);
 
   useEffect(() => {
     if (typeOther)
@@ -898,7 +901,15 @@ export function EarlyAccessForm({
                   className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-surface px-5 pt-6 pb-4"
                 >
                   {done ? (
-                    <Joined email={done.email} city={values.city} business={business} values={values} />
+                    <Suspense>
+                      <Joined
+                        email={done.email}
+                        city={values.city}
+                        business={business}
+                        businessName={values.businessName ?? ''}
+                        businessType={values.businessType ?? ''}
+                      />
+                    </Suspense>
                   ) : (
                     screen
                   )}
@@ -960,47 +971,5 @@ function SaveState({ saving }: { saving: Saving }) {
       )}
       {saving === 'failed' && 'Not saved'}
     </span>
-  );
-}
-
-/** The last screen: on the list, and, for a business, its page as it'll be. */
-function Joined({
-  email,
-  city,
-  business,
-  values,
-}: {
-  email: string;
-  city: string | undefined;
-  business: boolean;
-  values: Values;
-}) {
-  const reduce = useReducedMotion();
-  return (
-    <div className="flex flex-col items-start gap-4">
-      <motion.span
-        aria-hidden
-        className="grid size-14 place-items-center rounded-full bg-ok-soft text-ok"
-        initial={reduce ? false : { scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', bounce: 0.35, duration: 0.5 }}
-      >
-        <Check className="size-7" strokeWidth={2.5} />
-      </motion.span>
-      <h2 tabIndex={-1} className={cn(QUESTION, 'outline-none')}>
-        You’re on the list
-      </h2>
-      <p className={HINT}>
-        We’ll email <span className="font-semibold [overflow-wrap:anywhere] text-ink">{email}</span> when BUKU
-        opens{city?.trim() ? ` in ${city.trim()}` : ''}.
-        {business && ' We’ll also get in touch to help you set up.'}
-      </p>
-      {business && (
-        <div className="flex w-full flex-col gap-2 pt-2">
-          <p className="text-[0.85rem] font-semibold text-ink-2">Your place on BUKU</p>
-          <PlacePreview bare name={values.businessName ?? ''} kind={values.businessType ?? ''} city={city} />
-        </div>
-      )}
-    </div>
   );
 }
