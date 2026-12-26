@@ -38,9 +38,27 @@ strictDepBuilds: true
 # Remove an entry once `pnpm why <pkg>` shows upstream already requires a
 # patched version.
 overrides:
-  # GHSA-3f6p-5ww8-9rcr (high) + zlib inflate DoS (moderate). Pulled in by the
-  # Prisma CLI for MySQL support, which BUKU never uses. Same major version.
-  mysql2: 3.24.4
+  # GHSA-3f6p-5ww8-9rcr (high) + zlib inflate DoS (moderate), and GHSA-f763-mv98-7rv9 (high, SQL
+  # injection under NO_BACKSLASH_ESCAPES, fixed in 3.25.0). Pulled in by the Prisma CLI for MySQL
+  # support, which BUKU never uses. Same major version.
+  mysql2: 3.25.0
+  # mysql2 3.25 asks for sql-escaper ^1.10.0, whose newest (1.10.6) was 2 days old: held at the newest
+  # past the 14-day rule. (MySQL is never used; see mysql2 above.)
+  'mysql2>sql-escaper': 1.10.3
+  # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr (high) and GHSA-qx47-vpjg-465w (moderate): CPU blow-ups
+  # on deeply nested or wide documents, fixed in 4.1.0. Pulled in by sanitize-html → htmlparser2 in
+  # @buku/common (which does sanitize user text), so this one matters at run time. Within
+  # htmlparser2's own range (^4.0.2); same major version.
+  domutils: 4.1.0
+  # GHSA-mc5p-3gj7-h877 (high): compat `template` compiles attacker-controlled options into code,
+  # fixed in 1.53.1. Pulled in by @commitlint (commit-message checks, development only), within its
+  # own range (^1.46.0).
+  es-toolkit: 1.53.1
+  # GHSA-rfgr-cjwv-66j6 (moderate): ReDoS in range parsing, fixed in 6.3.2 and 7.8.6. Reached through
+  # Next.js (sharp and styled-jsx's Babel) at install and build time, on version ranges from packages,
+  # never on a visitor's input. Each line keeps its own major.
+  'semver@>=6.0.0 <6.3.2': 6.3.2
+  'semver@>=7.0.0 <7.8.6': 7.8.6
   # Stack exhaustion on recursive graphs (high). Used by @prisma/config only
   # to merge our own prisma.config.ts (plain objects); v8's breaking changes
   # concern Map merging and type names, which that code path does not use.

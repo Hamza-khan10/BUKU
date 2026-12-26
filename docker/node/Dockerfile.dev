@@ -15,7 +15,7 @@ ENV PNPM_HOME=/pnpm \
     CI=true \
     CHECKPOINT_DISABLE=1 \
     PRISMA_HIDE_UPDATE_MESSAGE=1
-RUN npm install -g pnpm@12.8.1 --no-fund --no-audit \
+RUN npm install -g pnpm@12.10.1 --no-fund --no-audit \
  && mkdir -p /app && chown node:node /app
 
 USER node
