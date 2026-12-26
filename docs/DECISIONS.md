@@ -1779,3 +1779,11 @@ and "What kind of business is it?" answered with the directory's top-level categ
   link from "See your place on BUKU" with a kind arrives with its group chosen (`KIND_GROUP`, tied to
   the snapshot by a test); the business's page preview then shows the group without made-up
   services.
+- **The bot check (2026-12-26, the owner's report of "still running")** sat under the consent text,
+  below the fold inside the phone on most phones, so a visitor asked to tick it couldn't see it. It
+  now sits just above the button, full width (300 px is its minimum), and shows only when it needs a
+  tick (`appearance: interaction-only`); pressing Continue before then says "Tick the box above the
+  button first". It follows the site's light or dark, resets itself on timeout and says so if it
+  can't load. (Its tiny, cut-off look in the report is Chrome's phone emulation, DevTools' device
+  mode: Cloudflare's check alone on a blank page draws the same way there at 2× and 3×, and
+  correctly at 1× and on real phones.)

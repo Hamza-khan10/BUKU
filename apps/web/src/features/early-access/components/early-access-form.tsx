@@ -172,6 +172,8 @@ export function EarlyAccessForm({
   /** Who and which email a draft was started for (a change of either starts a new one). */
   const [startedWith, setStartedWith] = useState<string | null>(null);
   const [scriptReady, setScriptReady] = useState(false);
+  /** The bot check wants a tick ("Verify you are human"): it shows above the button until then. */
+  const [challenge, setChallenge] = useState(false);
   /** Counts "Something else" choices: each one moves the focus to the field to type the kind in. */
   const [typeOther, setTypeOther] = useState(0);
   /** What a screen reader hears when the screen changes (nothing on page load). */
@@ -236,25 +238,39 @@ export function EarlyAccessForm({
   }, [typeOther]);
 
   // The bot check, on the email screen only: rendered when it's reached, removed when it's left, so
-  // the token is fresh when saving starts (one is good for five minutes, and for one try).
+  // the token is fresh when saving starts (one is good for five minutes, and for one try). It sits
+  // just above the button, in full width, and is seen only when it needs a tick: most visitors pass
+  // without one. Its light or dark follows the site's, not only the device's.
   useEffect(() => {
     if (!siteKey || step.id !== 'contact' || !scriptReady || !box.current || !window.turnstile) return;
     const api = window.turnstile;
+    const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
     const id = api.render(box.current, {
       sitekey: siteKey,
       action: 'early_access',
-      theme: 'auto',
+      theme: dark ? 'dark' : 'light',
       size: 'flexible',
+      appearance: 'interaction-only',
       callback: (t: string) => {
         token.current = t;
+        setChallenge(false);
         setProblem(null);
       },
+      'before-interactive-callback': () => setChallenge(true),
+      'after-interactive-callback': () => setChallenge(false),
       'expired-callback': () => {
         token.current = null;
+      },
+      // Left too long without the tick: a fresh check, rather than one that can no longer pass.
+      'timeout-callback': () => api.reset(id),
+      'error-callback': () => {
+        setProblem('The check couldn’t load. Reload the page, or try again in a minute.');
+        return true;
       },
     });
     return () => {
       token.current = null;
+      setChallenge(false);
       api.remove(id);
     };
   }, [siteKey, step.id, scriptReady]);
@@ -294,7 +310,11 @@ export function EarlyAccessForm({
     const email = values.email?.trim().toLowerCase() ?? '';
     if (startedWith === `${kind} ${email}`) return true;
     if (siteKey && !token.current) {
-      setProblem('The check above the button is still running. Try again in a moment.');
+      setProblem(
+        challenge
+          ? 'Tick the box above the button first.'
+          : 'One moment: we’re still checking this browser. Try again in a second.',
+      );
       return false;
     }
     setBusy(true);
@@ -395,7 +415,11 @@ export function EarlyAccessForm({
     setErrors({});
     if (step.id === 'contact' && rejoin.current) {
       if (siteKey && !token.current) {
-        setProblem('The check above the button is still running. Try again in a moment.');
+        setProblem(
+          challenge
+            ? 'Tick the box above the button first.'
+            : 'One moment: we’re still checking this browser. Try again in a second.',
+        );
         return;
       }
       rejoin.current = false;
@@ -670,7 +694,6 @@ export function EarlyAccessForm({
               </p>
             )}
           </div>
-          {siteKey && <div ref={box} className="min-h-[65px]" />}
         </div>
       );
       break;
@@ -931,6 +954,9 @@ export function EarlyAccessForm({
 
             {!done && (
               <div className="flex shrink-0 flex-col gap-2.5 border-t border-line bg-surface px-5 pt-3.5 pb-7">
+                {/* The bot check (email screen): 8px wider each side than the bar's text, so it gets
+                    the 300 px it needs; empty and flat unless it asks for a tick. */}
+                {siteKey && step.id === 'contact' && <div ref={box} className="-mx-2 empty:hidden" />}
                 {problem && (
                   <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-danger">
                     <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
