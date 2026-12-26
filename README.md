@@ -10,7 +10,7 @@ government offices, …); businesses run their day from one dashboard.
 ## Quick start (Ubuntu / WSL2)
 
 ```bash
-nvm install && npm i -g pnpm@12.8.1          # Node 24 + pnpm 12
+nvm install && npm i -g pnpm@12.10.1          # Node 24 + pnpm 12
 sudo sysctl -w vm.max_map_count=262144        # Elasticsearch requirement
 pnpm bootstrap                                # generates .env secrets, installs deps
 pnpm dev                                      # starts the full stack
