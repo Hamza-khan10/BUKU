@@ -33,7 +33,7 @@ async function toPlan(page: Page) {
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByLabel('What’s your business called?').fill('Happy Tails');
   await go(page);
-  await tap(page, 'Barbershop');
+  await tap(page, 'Beauty & Hair');
   await expect(page.getByText('How many branches do you have?')).toBeVisible();
   await go(page);
   await expect(page.getByText('Which plan would you consider?')).toBeVisible();
@@ -67,7 +67,7 @@ test.describe('Early access', () => {
     const businessName = page.getByLabel('What’s your business called?');
     await businessName.fill('Happy Tails Clinic');
     await go(page);
-    await tap(page, 'Veterinary clinic');
+    await tap(page, 'Pets');
     await expect(page.getByText('How many branches do you have?')).toBeVisible();
     // Back keeps what was answered.
     await page.getByRole('button', { name: 'Back' }).click();
@@ -259,7 +259,7 @@ test.describe('Early access', () => {
     await go(page);
     await expect(page.getByText('What kind of business is it?')).toBeVisible();
     await expect(page.getByText(/This is needed|At least 2 characters/)).toBeVisible();
-    await tap(page, 'Barbershop');
+    await tap(page, 'Beauty & Hair');
     await expect(page.getByText('How many branches do you have?')).toBeVisible();
     await go(page);
     await go(page);
@@ -371,28 +371,47 @@ test.describe('Early access', () => {
     expect(await loaded()).toBe('/early-access');
   });
 
-  test('on a computer the app is in a phone, and says it works; on a phone it is the screen', async ({
+  test('the app is in a phone that fits the screen, on a computer and on a phone, and never holds the page’s scroll', async ({
     page,
+    context,
     isMobile,
   }) => {
     await page.goto('/early-access');
-    const hint = page.getByText('Try it here: this phone works.');
-    const clock = page.getByText('9:41', { exact: true });
+    await expect(page.getByText('Try it here: this phone works.')).toBeVisible();
+    await expect(page.getByText('9:41', { exact: true })).toBeVisible();
+    // The whole phone, its button included, fits in the screen below the site's header.
+    const phone = page.getByRole('form', { name: 'Join the early-access list' });
+    await phone.evaluate((form) => form.scrollIntoView({ block: 'center' }));
+    const box = (await phone.boundingBox())!;
+    const height = page.viewportSize()!.height;
+    expect(box.height).toBeLessThanOrEqual(height - 64);
+    const button = (await page.getByRole('button', { name: 'Continue' }).boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(height);
+    expect(button.height).toBeGreaterThanOrEqual(40); // still a thumb's size, scaled or not
+
+    // A swipe (or wheel) that starts on the phone moves the page: the phone never traps it.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const start = (await phone.boundingBox())!;
+    const x = Math.round(start.x + start.width / 2);
+    const y = Math.round(Math.min(start.y + start.height / 2, height - 80));
     if (isMobile) {
-      await expect(hint).toBeHidden();
-      await expect(clock).toBeHidden();
-      // The button stays in reach at the bottom of the screen.
-      const button = await page.getByRole('button', { name: 'Continue' }).boundingBox();
-      expect(button!.y + button!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
-      return;
+      // A finger: down on the phone, up the screen, lifted (a real touch, as a phone sends it).
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 10; step++)
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y - step * 25 }],
+        });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, 200);
     }
-    await expect(hint).toBeVisible();
-    await expect(clock).toBeVisible();
-    // The whole phone is in view, and the hint goes once it's been used.
-    const phone = await app(page).boundingBox();
-    expect(phone!.y + phone!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(50);
+    // And the hint goes once the phone has been used.
     await page.getByText('I run a business').click();
-    await expect(hint).toHaveCSS('opacity', '0');
+    await expect(page.getByText('Try it here: this phone works.')).toHaveCSS('opacity', '0');
   });
 
   test('passes WCAG 2.2 AA, light and dark, on the first question, the email, the one-tap answers and the end', async ({

@@ -71,5 +71,23 @@ export const EXAMPLE_SERVICES: Record<BusinessKind, readonly [string, string][]>
   ],
 };
 
+/**
+ * Where each of these sits among the directory's top-level categories (the categories page's
+ * groups, CATEGORY_SNAPSHOT), which early access asks for (D-155): a link from "See your place on
+ * BUKU" with a kind arrives with its group chosen.
+ */
+export const KIND_GROUP: Record<BusinessKind, string> = {
+  Barbershop: 'Beauty & Hair',
+  'Beauty salon': 'Beauty & Hair',
+  Clinic: 'Health & Medical',
+  'Dental clinic': 'Health & Medical',
+  Hospital: 'Health & Medical',
+  'Veterinary clinic': 'Pets',
+  Spa: 'Wellness & Spa',
+  Gym: 'Fitness',
+  Laboratory: 'Health & Medical',
+  'Bank or office': 'Finance & Banking',
+};
+
 export const isBusinessKind = (v: unknown): v is BusinessKind =>
   typeof v === 'string' && (KINDS_OF_BUSINESS as readonly string[]).includes(v);
