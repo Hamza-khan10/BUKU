@@ -478,8 +478,8 @@ importers:
         specifier: workspace:*
         version: link:../database
       '@confluentinc/kafka-javascript':
-        specifier: 1.11.0
-        version: 1.11.0(supports-color@10.2.2)
+        specifier: 1.11.1
+        version: 1.11.1(supports-color@10.2.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1290,8 +1290,8 @@ packages:
     resolution: {integrity: sha512-sGEA473TlCvhCGNoTBY9OXZVWdscIXdGt0dm8EpB+2MRfmt8LNh/X56P/T3nCtEB+eH5qGEa3odphSAoUxSfSQ==}
     engines: {node: '>=22.12.0'}
 
-  '@confluentinc/kafka-javascript@1.11.0':
-    resolution: {integrity: sha512-DKv7bvUiT60UlBEBNYq54v8kKaRlN/zMhZFTtkjm/qXDxiUSkiEP1JQRncr2I9QEa9Tq51kuDTyVnR4ZQFzmMw==}
+  '@confluentinc/kafka-javascript@1.11.1':
+    resolution: {integrity: sha512-jx2428jbVRA4IbRdRyypyn85BLuRGE07FeCnhnGn4AlW/UM8RShCs8EtK9/nr3qbDhxv3g/5+5qgufH2ilQ0Hw==}
     engines: {node: '>=18.0.0'}
 
   '@conventional-changelog/git-client@3.1.2':
@@ -7463,7 +7463,7 @@ snapshots:
       conventional-commits-parser: 7.1.2
       picocolors: 1.1.1
 
-  '@confluentinc/kafka-javascript@1.11.0(supports-color@10.2.2)':
+  '@confluentinc/kafka-javascript@1.11.1(supports-color@10.2.2)':
     dependencies:
       '@mapbox/node-pre-gyp': 2.0.3(patch_hash=6b73dc593bc553d4245105a1f684d603dc0f9905bb5c193f88bf019d3077f918)(supports-color@10.2.2)
       bindings: 1.5.0
