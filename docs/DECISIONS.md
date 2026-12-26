@@ -1760,3 +1760,22 @@ screen** (no phone drawn inside a phone).
   flow, the saving, the cookie and accessibility (WCAG 2.2 AA, light and dark), and locally with
   Cloudflare's test keys and a local D1: a full sign-up, one that stops halfway (kept), and one
   whose cookie is lost before joining (asked to check again, then joined, nothing left behind).
+
+**D-155 · Early access: the phone on every device, and the directory's categories.** The owner's
+report (2026-12-26): on a phone the app filled the screen, and a swipe that started on it didn't
+scroll the page (its screen held the scroll: `overscroll-behavior: contain`), so people got stuck.
+Their direction: a phone on phones too, fitted to each device like the home page's phone (D-095),
+and "What kind of business is it?" answered with the directory's top-level categories, not kinds.
+
+- **The phone** (`PhoneFrame`) is drawn once at 360 px wide and scaled to the width it has; its
+  height follows the screen below the header (between a short and a tall phone), so the whole
+  phone and its button are in view at once. The box is sized by CSS (container width, `svh`) from
+  the first paint, so nothing moves when the script scales the drawing. Its screen scrolls only
+  when a screen is longer than the phone, and hands the scroll back to the page at its ends: a
+  swipe on the phone moves the page (it moved 0 px on the live site before; 235 px now, measured
+  with real touch events). The "this phone works" hint shows on phones too.
+- **The kinds** are the 11 groups from the categories page (`CATEGORY_SNAPSHOT`, the directory's
+  own data), in two even columns, with "Something else" kept. Only the names reach the browser. A
+  link from "See your place on BUKU" with a kind arrives with its group chosen (`KIND_GROUP`, tied to
+  the snapshot by a test); the business's page preview then shows the group without made-up
+  services.

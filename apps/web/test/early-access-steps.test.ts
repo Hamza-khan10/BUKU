@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DraftAnswers, DraftStart } from '../src/features/early-access/draft-schema';
+import { businessAnswers } from '../src/features/early-access/schema';
 import { answersOf, detailsOf, stepOf, stepProblems, stepsFor } from '../src/features/early-access/steps';
 
 /**
@@ -104,5 +105,17 @@ describe('Saved as you go: what the server takes', () => {
     expect(DraftAnswers.safeParse({ businessName: 'Tails 😀' }).success).toBe(false);
     expect(DraftAnswers.safeParse({ email: 'other@example.com' }).success).toBe(false); // set only at the start
     expect(DraftAnswers.safeParse({ step: 'confirm' }).success).toBe(false);
+  });
+});
+
+describe('What kind of business: the directory’s top-level categories (D-155)', () => {
+  it('maps every kind "See your place on BUKU" offers to a group the directory has', async () => {
+    const { CATEGORY_SNAPSHOT } = await import('../src/features/categories/snapshot');
+    const { KIND_GROUP, KINDS_OF_BUSINESS } = await import('../src/features/early-access/kinds');
+    const groups = CATEGORY_SNAPSHOT.map((group) => group.name);
+    expect(groups.length).toBeGreaterThanOrEqual(10);
+    for (const kind of KINDS_OF_BUSINESS) expect(groups).toContain(KIND_GROUP[kind]);
+    // Every group's name is one the form and the list take as a kind of business.
+    for (const group of groups) expect(businessAnswers.businessType.safeParse(group).success).toBe(true);
   });
 });

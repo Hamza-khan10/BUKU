@@ -46,7 +46,8 @@ test.describe('Interactions', () => {
     await pastTheEmail(page);
     await expect(page.getByLabel('What’s your business called?')).toHaveValue('Shifa Family Clinic');
     await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByRole('radio', { name: 'Clinic', exact: true })).toBeChecked();
+    // Early access asks for the directory's top-level category: a clinic arrives as Health & Medical.
+    await expect(page.getByRole('radio', { name: 'Health & Medical', exact: true })).toBeChecked();
   });
 
   test('Enterprise: easy to find, and its way in arrives with Enterprise and 6 to 9 branches chosen', async ({
@@ -63,7 +64,7 @@ test.describe('Interactions', () => {
       await pastTheEmail(page);
       await page.getByLabel('What’s your business called?').fill('Shifa Clinics');
       await go();
-      await page.getByText('Clinic', { exact: true }).click();
+      await page.getByText('Health & Medical', { exact: true }).click();
       await expect(page.getByRole('radio', { name: '6 to 9' })).toBeChecked();
       await go();
       await expect(page.getByRole('radio', { name: /^Enterprise/ })).toBeChecked();

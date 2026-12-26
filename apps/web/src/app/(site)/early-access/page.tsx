@@ -1,6 +1,7 @@
 import { ISO_COUNTRY_CODES } from '@buku/validation';
 import { normalizeText, textProblem } from '@buku/validation';
-import { isBusinessKind } from '@/features/early-access/kinds';
+import { CATEGORY_SNAPSHOT } from '@/features/categories/snapshot';
+import { isBusinessKind, KIND_GROUP } from '@/features/early-access/kinds';
 import { headers } from 'next/headers';
 import { Container } from '@/components/ui/layout';
 import { EarlyAccessForm, type Tags } from '@/features/early-access/components/early-access-form';
@@ -8,6 +9,9 @@ import { BRANCHES, PLAN_INTEREST, type Kind } from '@/features/early-access/sche
 import { earlyAccessSettings } from '@/features/early-access/server';
 import { countryOptions } from '@/features/manage/setup';
 import { pageMetadata } from '@/lib/seo';
+
+/** The directory's top-level categories (only their names reach the browser, not the whole tree). */
+const CATEGORY_GROUPS = CATEGORY_SNAPSHOT.map((group) => group.name);
 
 export const metadata = pageMetadata({
   title: 'Get early access',
@@ -51,7 +55,14 @@ export default async function EarlyAccessPage({ searchParams }: PageProps<'/earl
   const typed = typeof query.name === 'string' ? normalizeText(query.name, 'title') : '';
   const businessName =
     typed.length >= 2 && typed.length <= 80 && !textProblem(typed, 'title') ? typed : undefined;
-  const businessType = isBusinessKind(query.type) ? query.type : undefined;
+  // What kind of business: one of the directory's top-level categories (D-155). A link may name one,
+  // or a kind "See your place on BUKU" offers, which arrives as its group.
+  const businessType =
+    typeof query.type === 'string' && CATEGORY_GROUPS.includes(query.type)
+      ? query.type
+      : isBusinessKind(query.type)
+        ? KIND_GROUP[query.type]
+        : undefined;
   // How many branches, from the pricing page's Enterprise band (one of the form's own choices).
   const branches = BRANCHES.find((b) => b === query.branches);
   // The visitor's country as the host tells it (Cloudflare, or Vercel until the move is done), to
@@ -95,6 +106,7 @@ export default async function EarlyAccessPage({ searchParams }: PageProps<'/earl
           initialKind={kind}
           initialPlan={plan}
           initialBusiness={{ name: businessName, type: businessType }}
+          kinds={CATEGORY_GROUPS}
           initialBranches={branches}
           initialCountry={country && ISO_COUNTRY_CODES.has(country) ? country : 'PK'}
           countries={countryOptions(ISO_COUNTRY_CODES)}

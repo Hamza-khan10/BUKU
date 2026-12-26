@@ -23,7 +23,6 @@ import { Input, Select } from '@/components/ui/input';
 import type { Option } from '@/features/manage/setup';
 import { ENTERPRISE, LAUNCH_PLANS, type PlanId } from '@/features/pricing/launch-plans';
 import { cn } from '@/lib/cn';
-import { KINDS_OF_BUSINESS } from '../kinds';
 import { BRANCHES, EarlyAccessInput, fieldProblems, PLAN_INTEREST, type Kind } from '../schema';
 import { answersOf, detailsOf, stepOf, stepProblems, stepsFor, type Tags, type Values } from '../steps';
 import { PhoneFrame } from './phone-frame';
@@ -114,7 +113,7 @@ const post = (path: string, method: 'POST' | 'PATCH', body: unknown) =>
  * they stop, BUKU can help them finish), with "Saved" in the top bar to say so. A business answers
  * about the business, someone who books only where they are. Each screen is checked as the server
  * checks it. The bot check (Cloudflare Turnstile, when the site has one) is on the email screen,
- * where saving starts. On a phone the app is the screen; from tablet width it's in a phone.
+ * where saving starts. It's in a drawn phone on every device, scaled to fit (D-155).
  */
 export function EarlyAccessForm({
   siteKey,
@@ -125,6 +124,7 @@ export function EarlyAccessForm({
   initialBranches = '1',
   initialCountry,
   countries,
+  kinds,
   tags,
   intro,
   points,
@@ -141,6 +141,8 @@ export function EarlyAccessForm({
   initialCountry: string;
   /** Countries by name, named on the server (the browser's names can differ: see countryOptions). */
   countries: Option[];
+  /** The directory's top-level categories (Beauty & Hair, Health & Medical…): the kinds offered. */
+  kinds: readonly string[];
   tags: Tags;
   /** The page's heading and lead, beside (or above) the app. */
   intro: ReactNode;
@@ -157,7 +159,7 @@ export function EarlyAccessForm({
     ...(initialBusiness?.type && { businessType: initialBusiness.type }),
   });
   const [otherKind, setOtherKind] = useState(
-    Boolean(initialBusiness?.type) && !KINDS_OF_BUSINESS.some((k) => k === initialBusiness?.type),
+    Boolean(initialBusiness?.type) && !kinds.includes(initialBusiness?.type ?? ''),
   );
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -491,7 +493,8 @@ export function EarlyAccessForm({
     question: ReactNode,
     hint: ReactNode,
     options: readonly { value: T; label: ReactNode; detail?: ReactNode }[],
-    layout: 'wrap' | 'grid',
+    /** wrap: short chips in a row; tiles: two even columns (long names); grid: cards with a line of detail. */
+    layout: 'wrap' | 'tiles' | 'grid',
     chosen: (value: T) => boolean,
     onPick: (value: T) => void,
     shownError: string | undefined = errors[key],
@@ -503,7 +506,7 @@ export function EarlyAccessForm({
       {/* A rendered legend sits outside the fieldset's flex layout: its own margin spaces it. */}
       <legend className={cn(QUESTION, 'p-0', hint ? 'mb-2' : 'mb-5')}>{question}</legend>
       {hint && <p className={HINT}>{hint}</p>}
-      <div className={layout === 'grid' ? 'grid grid-cols-2 gap-2.5' : 'flex flex-wrap gap-2.5'}>
+      <div className={layout === 'wrap' ? 'flex flex-wrap gap-2.5' : 'grid grid-cols-2 gap-2'}>
         {options.map((o) => {
           const on = chosen(o.value);
           return (
@@ -517,7 +520,13 @@ export function EarlyAccessForm({
                       'min-h-[4.5rem] flex-col items-start justify-center px-3.5 py-2.5 text-left',
                       cardState(on),
                     )
-                  : cn(CHIP, chipState(on)),
+                  : layout === 'tiles'
+                    ? cn(
+                        CARD,
+                        'min-h-12 items-center px-3 py-2 text-left text-[0.9rem] leading-tight font-medium text-ink',
+                        cardState(on),
+                      )
+                    : cn(CHIP, chipState(on)),
               )}
             >
               <input
@@ -603,7 +612,7 @@ export function EarlyAccessForm({
                   {!touched && i === 0 && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute inset-0 hidden rounded-sm opacity-0 ring-2 ring-spark motion-safe:animate-nudge md:block"
+                      className="pointer-events-none absolute inset-0 rounded-sm opacity-0 ring-2 ring-spark motion-safe:animate-nudge"
                     />
                   )}
                 </label>
@@ -695,11 +704,8 @@ export function EarlyAccessForm({
             'businessType',
             'What kind of business is it?',
             null,
-            [
-              ...KINDS_OF_BUSINESS.map((k) => ({ value: k, label: k })),
-              { value: OTHER, label: 'Something else' },
-            ],
-            'wrap',
+            [...kinds.map((k) => ({ value: k, label: k })), { value: OTHER, label: 'Something else' }],
+            'tiles',
             (v) => (v === OTHER ? otherKind : !otherKind && values.businessType === v),
             (v) => {
               if (v === OTHER) {
@@ -801,15 +807,15 @@ export function EarlyAccessForm({
   const away = reduce ? '0%' : '-30%';
 
   return (
-    <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-[minmax(0,1fr)_auto] md:gap-12 lg:gap-20">
+    <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_22.5rem] md:gap-12 lg:gap-20">
       <div className="flex flex-col gap-6 md:sticky md:top-28 md:pt-6">
         {intro}
         <div className="hidden md:block">{points}</div>
-        {/* From tablet width, a word that the phone beside this works. */}
+        {/* A word that the phone (beside this, or under it on a phone) works. */}
         <p
           aria-hidden
           className={cn(
-            'hidden items-center gap-2.5 text-[0.95rem] font-medium text-ink transition-opacity duration-500 md:flex',
+            'flex items-center gap-2.5 text-[0.95rem] font-medium text-ink transition-opacity duration-500',
             touched && 'opacity-0',
           )}
         >
@@ -828,13 +834,8 @@ export function EarlyAccessForm({
             onPointerDown={() => setTouched(true)}
             onFocus={() => setTouched(true)}
             aria-label="Join the early-access list"
-            className={cn(
-              'relative flex scroll-mt-20 flex-col overflow-clip bg-surface',
-              // A phone: the app fills the screen below the site's header.
-              '-mx-4 min-h-[calc(100dvh-4rem)] border-y border-line sm:mx-0 sm:min-h-[40rem] sm:rounded-lg sm:border sm:shadow-soft',
-              // In the drawn phone: exactly its screen, below the camera island.
-              'md:mx-0 md:h-full md:min-h-0 md:rounded-none md:border-0 md:pt-12 md:shadow-none',
-            )}
+            // Exactly the drawn phone's screen, below its status bar and camera, on every device.
+            className="relative flex h-full scroll-mt-20 flex-col overflow-hidden bg-surface pt-12"
           >
             {/* The app's top bar: back, where you are, and whether your answers are saved. */}
             <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-3">
@@ -898,7 +899,9 @@ export function EarlyAccessForm({
                       ? { duration: 0.15, ease: 'easeOut' }
                       : { x: { type: 'spring', bounce: 0, duration: 0.42 }, opacity: { duration: 0.25 } }
                   }
-                  className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-surface px-5 pt-6 pb-4"
+                  // Longer than the phone (the end, with a business's page): it scrolls, and at its
+                  // ends the page goes on scrolling, so a swipe on the phone never gets stuck.
+                  className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface px-5 pt-6 pb-4"
                 >
                   {done ? (
                     <Suspense>
@@ -927,7 +930,7 @@ export function EarlyAccessForm({
             )}
 
             {!done && (
-              <div className="sticky bottom-0 flex shrink-0 flex-col gap-2.5 border-t border-line bg-surface/95 px-5 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop-blur md:pb-7">
+              <div className="flex shrink-0 flex-col gap-2.5 border-t border-line bg-surface px-5 pt-3.5 pb-7">
                 {problem && (
                   <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-danger">
                     <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
