@@ -8,7 +8,7 @@ Prerequisites: Docker Desktop with WSL integration (or Docker Engine), and:
 # Node 24 via nvm, and pnpm 12
 curl -so- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh | bash
 nvm install        # reads .nvmrc → Node 24
-npm i -g pnpm@12.8.1
+npm i -g pnpm@12.10.1
 
 # Elasticsearch needs this kernel setting (once per WSL/Linux machine)
 sudo sysctl -w vm.max_map_count=262144
